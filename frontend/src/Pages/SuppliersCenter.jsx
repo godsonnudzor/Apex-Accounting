@@ -406,14 +406,22 @@ const SuppliersCenter = () => {
                       <table className="w-full min-w-[1050px] text-left text-sm">
                         <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                           <tr>
-                            {["Type", "Num", "Date", "Due date", "Age (days)", `Amount (${selectedSupplier.currency || "GHS"})`, "Open balance", "Ledger account", "Actions"].map((label) => (
+                            {["Type", "Num", "Date", "Due date", "Age (days)", `Amount (${selectedSupplier.currency || "GHS"})`, "Open balance", "Ledger account"].map((label) => (
                               <th key={label} className="border-b border-slate-200 px-3 py-2 font-medium">{label}</th>
                             ))}
                           </tr>
                         </thead>
                         <tbody>
                           {selectedBills.length ? selectedBills.map((bill) => (
-                            <tr key={bill.id} className="border-b border-slate-100 align-top last:border-0">
+                            <tr
+                              key={bill.id}
+                              onDoubleClick={(event) => {
+                                if (event.target.closest("button, input, select, textarea, a")) return;
+                                navigate("/bill", { state: { supplierId: selectedSupplier.id, billId: bill.id } });
+                              }}
+                              title="Double-click to edit this transaction"
+                              className="cursor-pointer border-b border-slate-100 align-top last:border-0 hover:bg-slate-50"
+                            >
                               <td className="px-3 py-3 capitalize">{bill.document_type}</td>
                               <td className="px-3 py-3">{bill.reference || "—"}</td>
                               <td className="whitespace-nowrap px-3 py-3">{bill.bill_date}</td>
@@ -443,18 +451,9 @@ const SuppliersCenter = () => {
                                   </div>
                                 ) : <span className="text-slate-400">No line account</span>}
                               </td>
-                              <td className="px-3 py-2">
-                                <button
-                                  type="button"
-                                  onClick={() => navigate("/bill", { state: { supplierId: selectedSupplier.id, billId: bill.id } })}
-                                  className="rounded border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-50"
-                                >
-                                  Edit
-                                </button>
-                              </td>
                             </tr>
                           )) : (
-                            <tr><td colSpan="9" className="px-4 py-12 text-center text-slate-500">No bills or credits have been recorded for this supplier.</td></tr>
+                            <tr><td colSpan="8" className="px-4 py-12 text-center text-slate-500">No bills or credits have been recorded for this supplier.</td></tr>
                           )}
                         </tbody>
                       </table>
