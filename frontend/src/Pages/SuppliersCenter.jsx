@@ -406,7 +406,7 @@ const SuppliersCenter = () => {
                       <table className="w-full min-w-[1050px] text-left text-sm">
                         <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                           <tr>
-                            {["Type", "Num", "Date", "Due date", "Age (days)", `Amount (${selectedSupplier.currency || "GHS"})`, "Open balance", "Ledger account"].map((label) => (
+                            {["Type", "Num", "Date", "Due date", "Age (days)", `Amount (${selectedSupplier.currency || "GHS"})`, "Open balance", "Ledger account", "Actions"].map((label) => (
                               <th key={label} className="border-b border-slate-200 px-3 py-2 font-medium">{label}</th>
                             ))}
                           </tr>
@@ -443,9 +443,18 @@ const SuppliersCenter = () => {
                                   </div>
                                 ) : <span className="text-slate-400">No line account</span>}
                               </td>
+                              <td className="px-3 py-2">
+                                <button
+                                  type="button"
+                                  onClick={() => navigate("/bill", { state: { supplierId: selectedSupplier.id, billId: bill.id } })}
+                                  className="rounded border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-50"
+                                >
+                                  Edit
+                                </button>
+                              </td>
                             </tr>
                           )) : (
-                            <tr><td colSpan="8" className="px-4 py-12 text-center text-slate-500">No bills or credits have been recorded for this supplier.</td></tr>
+                            <tr><td colSpan="9" className="px-4 py-12 text-center text-slate-500">No bills or credits have been recorded for this supplier.</td></tr>
                           )}
                         </tbody>
                       </table>

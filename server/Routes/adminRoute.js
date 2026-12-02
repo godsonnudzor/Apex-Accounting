@@ -2072,6 +2072,137 @@ router.post("/api/supplier-bills", async (req, res) => {
   }
 });
 
+router.patch("/api/supplier-bills/:billId", async (req, res) => {
+  try {
+    const { allowed } = await canUseAccounting(req, [
+      "bills",
+      "write_cheque",
+    ]);
+    if (!allowed)
+      return res
+        .status(403)
+        .json({ message: "Supplier bill permission required" });
+
+    const billId = String(req.params.billId || "");
+    const supplierId = String(req.body?.supplierId || "");
+    const documentType = String(req.body?.documentType || "");
+    const billDate = String(req.body?.billDate || "");
+    const dueDate = String(req.body?.dueDate || "") || null;
+    const currencyCode = String(req.body?.currency || "GHS")
+      .trim()
+      .toUpperCase();
+    const discountAmount = Number(req.body?.discountAmount || 0);
+    const taxAmount = Number(req.body?.taxAmount || 0);
+    const lines = Array.isArray(req.body?.lines) ? req.body.lines : [];
+
+    if (!/^\d+$/.test(billId) || !/^\d+$/.test(supplierId))
+      return res.status(400).json({ message: "Select a valid supplier transaction" });
+    if (!["bill", "credit"].includes(documentType))
+      return res.status(400).json({ message: "Transaction type must be bill or credit" });
+    if (!isValidDateOnly(billDate)) {
+      return res.status(400).json({ message: "Enter a valid bill date" });
+    }
+    if (dueDate && !isValidDateOnly(dueDate)) {
+      return res.status(400).json({ message: "Enter a valid due date" });
+    }
+    if (!/^[A-Z]{3,10}$/.test(currencyCode))
+      return res.status(400).json({ message: "Enter a valid currency code" });
+    if (!lines.length || lines.length > 100)
+      return res.status(400).json({ message: "Add between 1 and 100 transaction lines" });
+    if (
+      !Number.isFinite(discountAmount) ||
+      discountAmount < 0 ||
+      !Number.isFinite(taxAmount) ||
+      taxAmount < 0
+    ) {
+      return res
+        .status(400)
+        .json({ message: "Discount and tax amounts must be non-negative numbers" });
+    }
+
+    const normalizedLines = lines.map((line) => ({
+      ledgerAccountId:
+        line.ledgerAccountId == null || line.ledgerAccountId === ""
+          ? null
+          : String(line.ledgerAccountId),
+      amount: Number(Number(line.amount).toFixed(2)),
+      memo: String(line.memo || "").trim() || null,
+    }));
+    if (
+      normalizedLines.some(
+        (line) =>
+          (line.ledgerAccountId !== null &&
+            !/^\d+$/.test(line.ledgerAccountId)) ||
+          !Number.isFinite(line.amount) ||
+          line.amount <= 0,
+      )
+    ) {
+      return res.status(400).json({
+        message:
+          "Every line needs an amount greater than zero, and any supplied expense account must be valid and active",
+      });
+    }
+
+    const subtotal = normalizedLines.reduce((sum, line) => sum + line.amount, 0);
+    if (discountAmount > subtotal)
+      return res
+        .status(400)
+        .json({ message: "Discount cannot exceed the transaction subtotal" });
+    const totalAmount = Number((subtotal - discountAmount + taxAmount).toFixed(2));
+    if (totalAmount <= 0)
+      return res
+        .status(400)
+        .json({ message: "Transaction total must be greater than zero" });
+
+    const { error: updateError } = await supabase.rpc(
+      "update_supplier_bill_transaction",
+      {
+        p_supplier_bill_id: billId,
+        p_supplier_id: supplierId,
+        p_document_type: documentType,
+        p_bill_date: billDate,
+        p_due_date: dueDate,
+        p_reference: String(req.body?.reference || "").trim() || null,
+        p_payment_terms: String(req.body?.paymentTerms || "").trim() || null,
+        p_currency: currencyCode,
+        p_subtotal: Number(subtotal.toFixed(2)),
+        p_discount_amount: Number(discountAmount.toFixed(2)),
+        p_tax_amount: Number(taxAmount.toFixed(2)),
+        p_total_amount: totalAmount,
+        p_bill_received: req.body?.billReceived !== false,
+        p_memo: String(req.body?.memo || "").trim() || null,
+        p_lines: normalizedLines,
+      },
+    );
+    if (updateError) throw updateError;
+
+    const { data: savedBill, error: savedBillError } = await supabase
+      .from("supplier_bills")
+      .select(supplierBillSelect)
+      .eq("id", billId)
+      .single();
+    if (savedBillError) throw savedBillError;
+    const { data: supplierBills, error: supplierBillsError } = await supabase
+      .from("supplier_bills")
+      .select(supplierBillSelect)
+      .eq("supplier_id", savedBill.supplier_id)
+      .order("bill_date", { ascending: true })
+      .order("id", { ascending: true });
+    if (supplierBillsError) throw supplierBillsError;
+    const supplierBalances = await withSupplierBillBalances(
+      (supplierBills || []).map((item) => formatSupplierBill(item)),
+    );
+    return res.json({
+      bill: supplierBalances.find((item) => String(item.id) === billId),
+    });
+  } catch (error) {
+    console.error("Supplier transaction update error:", error);
+    return res
+      .status(error?.code === "P0001" ? 409 : 500)
+      .json({ message: error?.message || "Unable to update supplier transaction" });
+  }
+});
+
 router.patch("/api/supplier-bill-lines/:lineId", async (req, res) => {
   try {
     const { allowed } = await canUseAccounting(req, ["bills", "write_cheque"]);

@@ -33,37 +33,81 @@ function Bill() {
 		...initialBill(),
 		supplierId: String(location.state?.supplierId || ""),
 	}));
+	const [billCurrency, setBillCurrency] = useState("GHS");
 	const [documentType, setDocumentType] = useState("bill");
 	const [savedBillId, setSavedBillId] = useState(null);
+	const [editing, setEditing] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [lines, setLines] = useState([newLine(), newLine(), newLine()]);
 	const [suppliers, setSuppliers] = useState([]);
 	const [ledgerAccounts, setLedgerAccounts] = useState([]);
 	const [lookupLoading, setLookupLoading] = useState(true);
+	const [billLoading, setBillLoading] = useState(Boolean(location.state?.billId));
 	const [lookupError, setLookupError] = useState("");
 	const [activePanel, setActivePanel] = useState("Name");
 	const [status, setStatus] = useState("");
 
 	useEffect(() => {
 		const loadBillLookups = async () => {
-			const [supplierResponse, accountResponse] = await Promise.all([
-				fetch(getApiUrl("/api/suppliers"), { credentials: "include" }),
+			const [supplierResponse, accountResponse, billsResponse] = await Promise.all([
+				fetch(getApiUrl("/api/suppliers?includeInactive=true"), { credentials: "include" }),
 				fetch(getApiUrl("/api/ledger/accounts"), { credentials: "include" }),
+				location.state?.billId
+					? fetch(getApiUrl("/api/supplier-bills"), { credentials: "include" })
+					: Promise.resolve(null),
 			]);
-			const [supplierResult, accountResult] = await Promise.all([
+			const [supplierResult, accountResult, billsResult] = await Promise.all([
 				readApiResponse(supplierResponse),
 				readApiResponse(accountResponse),
+				billsResponse ? readApiResponse(billsResponse) : Promise.resolve(null),
 			]);
 			if (!supplierResponse.ok) throw new Error(supplierResult.message || "Unable to load suppliers");
 			if (!accountResponse.ok) throw new Error(accountResult.message || "Unable to load ledger accounts");
+			if (billsResponse && !billsResponse.ok) {
+				throw new Error(billsResult.message || "Unable to load supplier transactions");
+			}
 			setSuppliers(supplierResult.suppliers || []);
 			setLedgerAccounts((accountResult.accounts || []).filter((account) => account.account_type === "expense"));
+			if (billsResult) {
+				const existingBill = (billsResult.bills || []).find(
+					(item) => String(item.id) === String(location.state.billId),
+				);
+				if (!existingBill) throw new Error("Supplier transaction not found");
+				setBill({
+					supplierId: String(existingBill.supplier_id),
+					date: existingBill.bill_date,
+					reference: existingBill.reference || "",
+					dueDate: existingBill.due_date || "",
+					terms: existingBill.payment_terms || "",
+					taxRate: existingBill.subtotal > existingBill.discount_amount
+						? String(
+							(Number(existingBill.tax_amount || 0) /
+								(Number(existingBill.subtotal) - Number(existingBill.discount_amount))) * 100,
+						)
+						: "0",
+					discount: String(existingBill.discount_amount || 0),
+					memo: existingBill.memo || "",
+					billReceived: existingBill.bill_received,
+				});
+				setBillCurrency(existingBill.currency || "GHS");
+				setDocumentType(existingBill.document_type);
+				setLines((existingBill.lines || []).map((line) => ({
+					amount: String(line.amount),
+					memo: line.memo || "",
+					ledgerAccountId: line.ledger_account_id ? String(line.ledger_account_id) : "",
+				})));
+				setSavedBillId(existingBill.id);
+				setEditing(true);
+			}
 		};
 
 		loadBillLookups()
 			.catch((loadError) => setLookupError(loadError.message))
-			.finally(() => setLookupLoading(false));
-	}, []);
+			.finally(() => {
+				setLookupLoading(false);
+				setBillLoading(false);
+			});
+	}, [location.state]);
 
 	const subtotal = useMemo(
 		() => lines.reduce((sum, line) => sum + Number(line.amount || 0), 0),
@@ -91,6 +135,7 @@ function Bill() {
 			supplierId,
 			terms: supplier?.payment_terms || current.terms,
 		}));
+		setBillCurrency(supplier?.currency || "GHS");
 	};
 
 	const updateLine = (index, event) => {
@@ -109,18 +154,16 @@ function Bill() {
 
 	const clearBill = () => {
 		setBill(initialBill());
+		setBillCurrency("GHS");
 		setDocumentType("bill");
 		setSavedBillId(null);
+		setEditing(false);
 		setLookupError("");
 		setLines([newLine(), newLine(), newLine()]);
 		notify("Bill cleared");
 	};
 
 	const saveBill = async (afterSave = "stay") => {
-		if (savedBillId) {
-			notify("This bill is already saved. Start a new bill to record another transaction.");
-			return;
-		}
 		setSaving(true);
 		setLookupError("");
 		const enteredLines = lines.filter((line) => line.amount || line.memo);
@@ -136,8 +179,12 @@ function Bill() {
 		}
 
 		try {
-			const response = await fetch(getApiUrl("/api/supplier-bills"), {
-				method: "POST",
+			const response = await fetch(getApiUrl(
+				editing && savedBillId
+					? `/api/supplier-bills/${savedBillId}`
+					: "/api/supplier-bills",
+			), {
+				method: editing && savedBillId ? "PATCH" : "POST",
 				credentials: "include",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({
@@ -147,7 +194,7 @@ function Bill() {
 					billDate: bill.date,
 					dueDate: bill.dueDate,
 					paymentTerms: bill.terms,
-					currency: selectedSupplier?.currency || "GHS",
+					currency: editing ? billCurrency : selectedSupplier?.currency || "GHS",
 					discountAmount: discount,
 					taxAmount: tax,
 					billReceived: bill.billReceived,
@@ -162,7 +209,7 @@ function Bill() {
 			const result = await readApiResponse(response);
 			if (!response.ok) throw new Error(result.message || "Unable to save supplier transaction");
 			setSavedBillId(result.bill.id);
-			notify(`${documentType === "credit" ? "Credit" : "Bill"} saved to supplier transactions`);
+			notify(`${documentType === "credit" ? "Credit" : "Bill"} ${editing ? "updated" : "saved"} ${editing ? "in" : "to"} supplier transactions`);
 			if (afterSave === "new") {
 				const currentSupplierId = bill.supplierId;
 				clearBill();
@@ -187,7 +234,7 @@ function Bill() {
 				<div className="bill-tools">
 					<button onClick={() => notify("Saved transactions are listed in Supplier Center")}>Find</button>
 					<button onClick={clearBill}>New</button>
-					<button onClick={() => saveBill()} disabled={saving || Boolean(savedBillId)}>{saving ? "Saving..." : savedBillId ? "Saved" : "Save"}</button>
+					<button onClick={() => saveBill()} disabled={saving || billLoading}>{saving ? "Saving..." : editing ? "Save changes" : "Save"}</button>
 					<button onClick={clearBill}>Delete</button>
 					<button onClick={() => notify("Bill memorized")}>Memorise</button>
 					<button onClick={() => window.print()}>Print</button>
@@ -197,8 +244,8 @@ function Bill() {
 			</header>
 
 			<div className="bill-switcher">
-				<label><input type="radio" name="billType" checked={documentType === "bill"} onChange={() => setDocumentType("bill")} /> Bill</label>
-				<label><input type="radio" name="billType" checked={documentType === "credit"} onChange={() => setDocumentType("credit")} /> Credit</label>
+				<label><input type="radio" name="billType" checked={documentType === "bill"} disabled={editing} onChange={() => setDocumentType("bill")} /> Bill</label>
+				<label><input type="radio" name="billType" checked={documentType === "credit"} disabled={editing} onChange={() => setDocumentType("credit")} /> Credit</label>
 				<label className="received-check">
 					<input name="billReceived" type="checkbox" checked={bill.billReceived} onChange={updateBill} /> Bill Received
 				</label>
@@ -214,7 +261,7 @@ function Bill() {
 						</div>
 						<div className="bill-header-grid">
 							<label>SUPPLIER
-								<select name="supplierId" value={bill.supplierId} onChange={selectSupplier}>
+								<select name="supplierId" value={bill.supplierId} onChange={selectSupplier} disabled={editing}>
 									<option value="">{lookupLoading ? "Loading suppliers..." : "Select supplier"}</option>
 									{suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
 								</select>
@@ -254,7 +301,7 @@ function Bill() {
 						</div>
 					</div>
 
-					<div className="bill-footer-actions"><span>Exchange rate 1 GHC = <input defaultValue="1" aria-label="Exchange rate" /> GHC</span><div><button onClick={() => saveBill("close")} disabled={saving || Boolean(savedBillId)}>Save &amp; Close</button><button className="bill-primary" onClick={() => saveBill("new")} disabled={saving}>Save &amp; New</button><button onClick={clearBill}>Clear</button></div></div>
+					<div className="bill-footer-actions"><span>Exchange rate 1 GHC = <input defaultValue="1" aria-label="Exchange rate" /> GHC</span><div><button onClick={() => saveBill("close")} disabled={saving || billLoading}>{editing ? "Save changes & Close" : "Save & Close"}</button><button className="bill-primary" onClick={() => saveBill("new")} disabled={saving || billLoading}>Save &amp; New</button><button onClick={clearBill}>Clear</button></div></div>
 				</section>
 
 				<aside className="bill-sidebar">
