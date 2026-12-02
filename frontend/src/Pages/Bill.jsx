@@ -231,7 +231,7 @@ function Bill() {
 				<div className="bill-tools">
 					<button onClick={() => notify("Saved transactions are listed in Supplier Center")}>Find</button>
 					<button onClick={clearBill}>New</button>
-					<button onClick={() => saveBill()} disabled={saving || billLoading}>{saving ? "Saving..." : editing ? "Save changes" : "Save"}</button>
+					<button onClick={() => saveBill(editing ? "close" : "stay")} disabled={saving || billLoading}>{saving ? "Saving..." : editing ? "Save changes & Close" : "Save"}</button>
 					<button onClick={clearBill}>Delete</button>
 					<button onClick={() => notify("Bill memorized")}>Memorise</button>
 					<button onClick={() => window.print()}>Print</button>
