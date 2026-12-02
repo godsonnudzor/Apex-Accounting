@@ -1860,6 +1860,8 @@ router.get("/api/supplier-bills", async (req, res) => {
 router.post("/api/supplier-bills", async (req, res) => {
   let insertedBillId = null;
   try {
+    if (req.body?.billId) return updateSupplierBill(req, res);
+
     const { currentUser, allowed } = await canUseAccounting(req, [
       "bills",
       "write_cheque",
@@ -2072,7 +2074,7 @@ router.post("/api/supplier-bills", async (req, res) => {
   }
 });
 
-router.patch("/api/supplier-bills/:billId", async (req, res) => {
+const updateSupplierBill = async (req, res) => {
   try {
     const { allowed } = await canUseAccounting(req, [
       "bills",
@@ -2083,7 +2085,7 @@ router.patch("/api/supplier-bills/:billId", async (req, res) => {
         .status(403)
         .json({ message: "Supplier bill permission required" });
 
-    const billId = String(req.params.billId || "");
+    const billId = String(req.params.billId || req.body?.billId || "");
     const supplierId = String(req.body?.supplierId || "");
     const documentType = String(req.body?.documentType || "");
     const billDate = String(req.body?.billDate || "");
@@ -2201,7 +2203,9 @@ router.patch("/api/supplier-bills/:billId", async (req, res) => {
       .status(error?.code === "P0001" ? 409 : 500)
       .json({ message: error?.message || "Unable to update supplier transaction" });
   }
-});
+};
+
+router.patch("/api/supplier-bills/:billId", updateSupplierBill);
 
 router.patch("/api/supplier-bill-lines/:lineId", async (req, res) => {
   try {

@@ -179,15 +179,12 @@ function Bill() {
 		}
 
 		try {
-			const response = await fetch(getApiUrl(
-				editing && savedBillId
-					? `/api/supplier-bills/${savedBillId}`
-					: "/api/supplier-bills",
-			), {
-				method: editing && savedBillId ? "PATCH" : "POST",
+			const response = await fetch(getApiUrl("/api/supplier-bills"), {
+				method: "POST",
 				credentials: "include",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({
+					billId: editing ? savedBillId : null,
 					supplierId: bill.supplierId,
 					documentType,
 					reference: bill.reference,
