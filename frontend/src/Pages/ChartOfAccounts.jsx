@@ -26,6 +26,7 @@ const ChartOfAccounts = () => {
   const [partyError, setPartyError] = useState("");
   const [searchParams, setSearchParams] = useSearchParams();
   const [accountForm, setAccountForm] = useState(initialAccountForm);
+  const [editingAccount, setEditingAccount] = useState(null);
   const [savingAccount, setSavingAccount] = useState(false);
   const [accountError, setAccountError] = useState("");
   const [accountMessage, setAccountMessage] = useState("");
@@ -33,6 +34,7 @@ const ChartOfAccounts = () => {
   const [ledgerEntries, setLedgerEntries] = useState([]);
   const [ledgerLoading, setLedgerLoading] = useState(false);
   const showCreateDialog = searchParams.get("create") === "1";
+  const showAccountDialog = showCreateDialog || Boolean(editingAccount);
 
   const loadAccounts = async () => {
     const response = await fetch(getApiUrl("/api/ledger/accounts"), { credentials: "include" });
@@ -199,13 +201,14 @@ const ChartOfAccounts = () => {
       .sort((left, right) => left.name.localeCompare(right.name));
   }, [filter, groupLedgers, visibleAccounts]);
 
-  const createAccount = async (event) => {
+  const saveAccount = async (event) => {
     event.preventDefault();
     setAccountError("");
     setAccountMessage("");
     setSavingAccount(true);
     try {
-      const isCashBank = accountForm.kind === "cash" || accountForm.kind === "bank";
+      const isEditing = Boolean(editingAccount);
+      const isCashBank = !isEditing && (accountForm.kind === "cash" || accountForm.kind === "bank");
       const response = await fetch(
         getApiUrl(isCashBank ? "/api/cash-bank-accounts" : "/api/ledger/accounts"),
         {
@@ -213,8 +216,14 @@ const ChartOfAccounts = () => {
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
-          isCashBank
+          isEditing
             ? {
+                accountId: editingAccount.id,
+                code: accountForm.code,
+                name: accountForm.name,
+              }
+            : isCashBank
+              ? {
                 accountType: accountForm.kind,
                 accountNumber: accountForm.accountNumber,
                 accountName: accountForm.name,
@@ -222,7 +231,7 @@ const ChartOfAccounts = () => {
                 bankName: accountForm.bankName,
                 bankBranch: accountForm.bankBranch,
               }
-            : {
+              : {
                 code: accountForm.code,
                 name: accountForm.name,
                 groupLedger: accountForm.groupLedger,
@@ -232,19 +241,27 @@ const ChartOfAccounts = () => {
       );
       const result = await readApiResponse(response);
       if (!response.ok) {
-        throw new Error(result.message || "Unable to create ledger account");
+        throw new Error(result.message || `Unable to ${isEditing ? "update" : "create"} ledger account`);
       }
-      setAccounts((current) =>
-        [...current, result.account].sort((left, right) =>
+      setAccounts((current) => {
+        const updatedAccounts = isEditing
+          ? current.map((account) =>
+              String(account.id) === String(result.account.id)
+                ? { ...account, ...result.account }
+                : account,
+            )
+          : [...current, result.account];
+        return updatedAccounts.sort((left, right) =>
           String(left.code).localeCompare(String(right.code)),
-        ),
-      );
+        );
+      });
       setAccountForm(initialAccountForm);
-      setAccountMessage(
-        isCashBank
+      setEditingAccount(null);
+      setAccountMessage(isEditing
+        ? `Updated ${result.account.code} — ${result.account.name}.`
+        : isCashBank
           ? `${result.account.name} was added under Current Assets.`
-          : `Created ${result.account.code} — ${result.account.name}.`,
-      );
+          : `Created ${result.account.code} — ${result.account.name}.`);
       setSearchParams((current) => {
         const next = new URLSearchParams(current);
         next.delete("create");
@@ -267,6 +284,28 @@ const ChartOfAccounts = () => {
     }));
     setAccountError("");
     setAccountMessage("");
+  };
+
+  const editPayableAccount = (account) => {
+    setAccountForm({
+      ...initialAccountForm,
+      code: account.code,
+      name: account.name,
+      groupLedger: account.group_ledger,
+    });
+    setEditingAccount(account);
+    setAccountError("");
+    setAccountMessage("");
+  };
+
+  const closeAccountDialog = () => {
+    setEditingAccount(null);
+    setAccountForm(initialAccountForm);
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete("create");
+      return next;
+    }, { replace: true });
   };
 
   const openLedgerReport = async (account) => {
@@ -308,6 +347,8 @@ const ChartOfAccounts = () => {
               onClick={() => {
                 setAccountError("");
                 setAccountMessage("");
+                setEditingAccount(null);
+                setAccountForm(initialAccountForm);
                 setSearchParams({ create: "1" });
               }}
               className="rounded bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
@@ -354,7 +395,22 @@ const ChartOfAccounts = () => {
                       <td colSpan="2" />
                     </tr>
                     {group.accounts.map((account) => (
-                      <tr key={account.id} className="border-t border-slate-100">
+                      <tr
+                        key={account.id}
+                        onDoubleClick={(event) => {
+                          if (account.group_ledger !== "Account Payable" || account.partyType) return;
+                          if (event.target.closest("button, input, select, textarea, a")) return;
+                          editPayableAccount(account);
+                        }}
+                        title={account.group_ledger === "Account Payable" && !account.partyType
+                          ? "Double-click to edit this account"
+                          : undefined}
+                        className={`border-t border-slate-100 ${
+                          account.group_ledger === "Account Payable" && !account.partyType
+                            ? "cursor-pointer hover:bg-slate-50"
+                            : ""
+                        }`}
+                      >
                         <td className="px-4 py-3 pl-8 font-semibold text-slate-900">{account.code}</td>
                         <td className="px-4 py-3">{account.name}</td>
                         <td className="px-4 py-3 capitalize text-slate-600">
@@ -393,16 +449,12 @@ const ChartOfAccounts = () => {
           </table>
         </div>
 
-        {showCreateDialog ? (
+        {showAccountDialog ? (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
             onMouseDown={(event) => {
               if (event.target === event.currentTarget && !savingAccount) {
-                setSearchParams((current) => {
-                  const next = new URLSearchParams(current);
-                  next.delete("create");
-                  return next;
-                }, { replace: true });
+                closeAccountDialog();
               }
             }}
           >
@@ -416,48 +468,46 @@ const ChartOfAccounts = () => {
                 <div>
                   <p className="text-sm font-semibold uppercase tracking-wider text-teal-600">Chart of Accounts</p>
                   <h2 id="create-account-dialog-title" className="mt-1 text-xl font-bold text-slate-900">
-                    Create ledger account
+                    {editingAccount ? "Edit Accounts Payable account" : "Create ledger account"}
                   </h2>
                   <p className="mt-1 text-sm text-slate-500">
-                    Choose an account type. Bank and cash accounts are linked to the ledger automatically.
+                    {editingAccount
+                      ? "Update the account code or name. Its liability type and Accounts Payable group remain fixed."
+                      : "Choose an account type. Bank and cash accounts are linked to the ledger automatically."}
                   </p>
                 </div>
                 <button
                   type="button"
                   aria-label="Close dialog"
                   disabled={savingAccount}
-                  onClick={() => {
-                    setSearchParams((current) => {
-                      const next = new URLSearchParams(current);
-                      next.delete("create");
-                      return next;
-                    }, { replace: true });
-                  }}
+                  onClick={closeAccountDialog}
                   className="rounded px-2 py-1 text-xl text-slate-500 hover:bg-slate-100 disabled:opacity-50"
                 >
                   ×
                 </button>
               </div>
-              <form onSubmit={createAccount} className="space-y-4">
+              <form onSubmit={saveAccount} className="space-y-4">
                 {accountError ? (
                   <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
                     {accountError}
                   </p>
                 ) : null}
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="text-sm font-medium text-slate-700">
-                    Account kind
-                    <select
-                      required
-                      value={accountForm.kind}
-                      onChange={(event) => updateAccountForm("kind", event.target.value)}
-                      className="mt-1 block w-full rounded border border-slate-300 bg-white px-3 py-2"
-                    >
-                      <option value="ledger">General ledger</option>
-                      <option value="cash">Cash</option>
-                      <option value="bank">Bank</option>
-                    </select>
-                  </label>
+                  {!editingAccount ? (
+                    <label className="text-sm font-medium text-slate-700">
+                      Account kind
+                      <select
+                        required
+                        value={accountForm.kind}
+                        onChange={(event) => updateAccountForm("kind", event.target.value)}
+                        className="mt-1 block w-full rounded border border-slate-300 bg-white px-3 py-2"
+                      >
+                        <option value="ledger">General ledger</option>
+                        <option value="cash">Cash</option>
+                        <option value="bank">Bank</option>
+                      </select>
+                    </label>
+                  ) : null}
                   {accountForm.kind === "ledger" ? (
                     <>
                       <label className="text-sm font-medium text-slate-700">
@@ -507,7 +557,7 @@ const ChartOfAccounts = () => {
                         required
                         value={accountForm.groupLedger}
                         onChange={(event) => updateAccountForm("groupLedger", event.target.value)}
-                        disabled={loading}
+                        disabled={loading || Boolean(editingAccount)}
                         className="mt-1 block w-full rounded border border-slate-300 bg-white px-3 py-2"
                       >
                         <option value="">Select a group ledger</option>
@@ -571,23 +621,17 @@ const ChartOfAccounts = () => {
                   <button
                     type="button"
                     disabled={savingAccount}
-                    onClick={() => {
-                      setSearchParams((current) => {
-                        const next = new URLSearchParams(current);
-                        next.delete("create");
-                        return next;
-                      }, { replace: true });
-                    }}
+                    onClick={closeAccountDialog}
                     className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    disabled={savingAccount || (accountForm.kind === "ledger" && loading)}
+                    disabled={savingAccount || (!editingAccount && accountForm.kind === "ledger" && loading)}
                     className="rounded bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
                   >
-                    {savingAccount ? "Creating…" : "Create account"}
+                    {savingAccount ? "Saving…" : editingAccount ? "Save changes" : "Create account"}
                   </button>
                 </div>
               </form>

@@ -896,6 +896,46 @@ router.get("/api/ledger/accounts", async (req, res) => {
   }
 });
 
+const updatePayableControlAccount = async (req, res) => {
+  try {
+    const { allowed } = await canUseAccounting(req);
+    if (!allowed)
+      return res.status(403).json({ message: "Ledger permission required" });
+
+    const accountId = String(req.body?.accountId || "");
+    const code = String(req.body?.code || "").trim();
+    const name = String(req.body?.name || "").trim();
+    if (!/^\d+$/.test(accountId))
+      return res.status(400).json({ message: "Select a valid ledger account" });
+    if (!code || code.length > 30)
+      return res.status(400).json({ message: "Enter an account code up to 30 characters" });
+    if (!name || name.length > 150)
+      return res.status(400).json({ message: "Enter an account name up to 150 characters" });
+
+    const { data: account, error } = await supabase.rpc(
+      "update_payable_control_account",
+      {
+        p_account_id: accountId,
+        p_code: code,
+        p_name: name,
+      },
+    );
+    if (error) {
+      if (error.code === "23505")
+        return res.status(409).json({ message: "An account with that code already exists" });
+      if (error.code === "P0001")
+        return res.status(400).json({ message: error.message });
+      throw error;
+    }
+    return res.json({ account });
+  } catch (error) {
+    console.error("Accounts Payable account update error:", error);
+    return res.status(500).json({
+      message: error?.message || "Unable to update Accounts Payable account",
+    });
+  }
+};
+
 router.post("/api/ledger/accounts", async (req, res) => {
   try {
     if (req.query?.resource === "groups") {
@@ -930,6 +970,8 @@ router.post("/api/ledger/accounts", async (req, res) => {
       }
       return res.status(201).json({ group: data });
     }
+
+    if (req.body?.accountId) return updatePayableControlAccount(req, res);
 
     const { currentUser, allowed } = await canUseAccounting(req);
     if (!allowed)
