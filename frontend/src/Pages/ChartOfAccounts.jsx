@@ -33,6 +33,8 @@ const ChartOfAccounts = () => {
   const [selectedAccount, setSelectedAccount] = useState(null);
   const [ledgerEntries, setLedgerEntries] = useState([]);
   const [ledgerLoading, setLedgerLoading] = useState(false);
+  const [ledgerFindOpen, setLedgerFindOpen] = useState(false);
+  const [ledgerContextMenu, setLedgerContextMenu] = useState(null);
   const showCreateDialog = searchParams.get("create") === "1";
   const showAccountDialog = showCreateDialog || Boolean(editingAccount);
 
@@ -308,8 +310,9 @@ const ChartOfAccounts = () => {
     }, { replace: true });
   };
 
-  const openLedgerReport = async (account) => {
+  const openLedgerReport = async (account, openFind = false) => {
     setSelectedAccount(account);
+    setLedgerFindOpen(openFind);
     setLedgerLoading(true);
     try {
       const params = new URLSearchParams(
@@ -397,6 +400,14 @@ const ChartOfAccounts = () => {
                     {group.accounts.map((account) => (
                       <tr
                         key={account.id}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          setLedgerContextMenu({
+                            account,
+                            x: Math.min(event.clientX, window.innerWidth - 200),
+                            y: Math.min(event.clientY, window.innerHeight - 100),
+                          });
+                        }}
                         onDoubleClick={(event) => {
                           if (account.group_ledger !== "Account Payable" || account.partyType) return;
                           if (event.target.closest("button, input, select, textarea, a")) return;
@@ -408,7 +419,7 @@ const ChartOfAccounts = () => {
                         className={`border-t border-slate-100 ${
                           account.group_ledger === "Account Payable" && !account.partyType
                             ? "cursor-pointer hover:bg-slate-50"
-                            : ""
+                            : "cursor-context-menu"
                         }`}
                       >
                         <td className="px-4 py-3 pl-8 font-semibold text-slate-900">{account.code}</td>
@@ -657,11 +668,56 @@ const ChartOfAccounts = () => {
               account={selectedAccount}
               entries={ledgerEntries}
               loading={ledgerLoading}
+              findOpen={ledgerFindOpen}
+              onFindClose={() => setLedgerFindOpen(false)}
               sourcePage="Chart of Accounts · Individual Ledger"
               onRefresh={() => openLedgerReport(selectedAccount)}
               onClose={() => setSelectedAccount(null)}
             />
           </section>
+        ) : null}
+        {ledgerContextMenu ? (
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => setLedgerContextMenu(null)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              setLedgerContextMenu(null);
+            }}
+          >
+            <div
+              role="menu"
+              aria-label={`Actions for ${ledgerContextMenu.account.name}`}
+              className="fixed w-48 rounded-md border border-slate-200 bg-white py-1 shadow-xl"
+              style={{ left: ledgerContextMenu.x, top: ledgerContextMenu.y }}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                className="block w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-100"
+                onClick={() => {
+                  const account = ledgerContextMenu.account;
+                  setLedgerContextMenu(null);
+                  openLedgerReport(account, true);
+                }}
+              >
+                Find…
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="block w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-100"
+                onClick={() => {
+                  const account = ledgerContextMenu.account;
+                  setLedgerContextMenu(null);
+                  openLedgerReport(account);
+                }}
+              >
+                Open ledger report
+              </button>
+            </div>
+          </div>
         ) : null}
       </div>
     </main>

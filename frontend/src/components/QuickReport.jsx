@@ -52,6 +52,15 @@ const defaultSettings = {
   negativeStyle: "parentheses",
 };
 const cashSources = new Set(["receipt", "supplier_payment"]);
+const findFields = [
+  ["name", "Name"],
+  ["memo", "Memo"],
+  ["date", "Date"],
+  ["amount", "Amount"],
+  ["number", "Number"],
+  ["type", "Type"],
+  ["agingDue", "Aging Due"],
+];
 
 const localDateString = (date) => {
   const year = date.getFullYear();
@@ -151,6 +160,8 @@ const QuickReport = ({
   entries = [],
   loading = false,
   sourcePage = "Ledger report",
+  findOpen = false,
+  onFindClose,
   onRefresh,
   onClose,
 }) => {
@@ -163,6 +174,14 @@ const QuickReport = ({
   const reportKey = account?.code || accountName;
   const originatingPage = `${sourcePage} — ${accountName}`;
   const [settings, setSettings] = useState(defaultSettings);
+  const [findDialogOpen, setFindDialogOpen] = useState(Boolean(findOpen));
+  const [findTab, setFindTab] = useState("simple");
+  const [findText, setFindText] = useState("");
+  const [appliedFindText, setAppliedFindText] = useState("");
+  const [findField, setFindField] = useState("name");
+  const [findValue, setFindValue] = useState("");
+  const [findFilters, setFindFilters] = useState([]);
+  const [appliedFindFilters, setAppliedFindFilters] = useState([]);
   const [customizing, setCustomizing] = useState(false);
   const [message, setMessage] = useState("");
   const [openedEntry, setOpenedEntry] = useState(null);
@@ -179,6 +198,10 @@ const QuickReport = ({
   useEffect(() => {
     setSettings(defaultSettings);
     setMessage("");
+    setFindText("");
+    setAppliedFindText("");
+    setFindFilters([]);
+    setAppliedFindFilters([]);
     try {
       const saved = window.localStorage.getItem(`quick-report:${reportKey}`);
       if (saved) setSettings(normalizeSettings(JSON.parse(saved)));
@@ -186,6 +209,13 @@ const QuickReport = ({
       setMessage(`Unable to load saved report settings: ${loadError.message}`);
     }
   }, [reportKey]);
+
+  useEffect(() => {
+    if (findOpen) {
+      setFindTab("simple");
+      setFindDialogOpen(true);
+    }
+  }, [findOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -218,6 +248,9 @@ const QuickReport = ({
       .flatMap((entry) =>
         (entry.lines || []).map((line, lineIndex) => {
           const employee = line.employee;
+          const supplierBill = Array.isArray(entry.supplier_bill)
+            ? entry.supplier_bill[0]
+            : entry.supplier_bill;
           const employeeName = employee
             ? [employee.first_name, employee.last_name].filter(Boolean).join(" ") ||
               employee.users?.name ||
@@ -230,6 +263,13 @@ const QuickReport = ({
             type: String(entry.source || "Journal").replaceAll("_", " "),
             date: String(entry.entry_date || ""),
             number: entry.reference || `JE-${entry.id}`,
+            agingDue:
+              line.aging_due ||
+              entry.aging_due ||
+              line.due_date ||
+              entry.due_date ||
+              supplierBill?.due_date ||
+              "",
             name:
               line.party_name ||
               line.supplier?.name ||
@@ -302,6 +342,35 @@ const QuickReport = ({
     return sorted;
   }, [settings.sortBy, settings.sortDirection, sourceRows]);
 
+  const visibleRows = useMemo(() => {
+    const simpleTerm = appliedFindText.trim().toLowerCase();
+    return rows.filter((row) => {
+      const searchableValues = [
+        row.name,
+        row.memo,
+        row.date,
+        row.amount,
+        row.number,
+        row.type,
+        row.agingDue,
+      ];
+      if (
+        simpleTerm &&
+        !searchableValues.some((value) =>
+          String(value ?? "").toLowerCase().includes(simpleTerm),
+        )
+      ) {
+        return false;
+      }
+      return appliedFindFilters.every(({ field, value }) => {
+        const rowValue = row[field];
+        if (rowValue == null || rowValue === "") return false;
+        if (field === "amount") return Number(rowValue) === Number(value);
+        return String(rowValue).toLowerCase().includes(value.toLowerCase());
+      });
+    });
+  }, [appliedFindFilters, appliedFindText, rows]);
+
   const transactionTypes = useMemo(
     () => [...new Set(entries.map((entry) => String(entry.source || "journal").toLowerCase()))].sort(),
     [entries],
@@ -309,7 +378,7 @@ const QuickReport = ({
   const activeColumns = settings.columnOrder
     .map((key) => columns.find(([columnKey]) => columnKey === key))
     .filter(([key]) => settings.visibleColumns[key]);
-  const amountTotal = rows.reduce((total, row) => total + row.amount, 0);
+  const amountTotal = visibleRows.reduce((total, row) => total + row.amount, 0);
   const endingBalance = sourceRows.at(-1)?.balance || 0;
   const [fromDate, toDate] = getDateBounds(settings);
   const dateRangeLabel =
@@ -340,6 +409,26 @@ const QuickReport = ({
     setSettings((current) => ({ ...current, [key]: value }));
   };
 
+  const closeFindDialog = () => {
+    setFindDialogOpen(false);
+    onFindClose?.();
+  };
+
+  const applyFind = (event) => {
+    event.preventDefault();
+    setAppliedFindText(findTab === "simple" ? findText : "");
+    setAppliedFindFilters(findTab === "advanced" ? findFilters : []);
+    closeFindDialog();
+  };
+
+  const resetFind = () => {
+    setFindText("");
+    setAppliedFindText("");
+    setFindValue("");
+    setFindFilters([]);
+    setAppliedFindFilters([]);
+  };
+
   const rememberReport = () => {
     try {
       window.localStorage.setItem(
@@ -355,7 +444,7 @@ const QuickReport = ({
   const exportCsv = () => {
     const csvRows = [
       activeColumns.map(([, label]) => label),
-      ...rows.map((row) =>
+      ...visibleRows.map((row) =>
         activeColumns.map(([key]) =>
           ["amount", "balance", "debit", "credit"].includes(key)
             ? formatMoney(row[key], settings)
@@ -381,7 +470,7 @@ const QuickReport = ({
   const emailReport = () => {
     const body = [
       activeColumns.map(([, label]) => label).join(" | "),
-      ...rows.map((row) =>
+      ...visibleRows.map((row) =>
         activeColumns
           .map(([key]) =>
             ["amount", "balance", "debit", "credit"].includes(key)
@@ -697,6 +786,9 @@ const QuickReport = ({
       style={{ fontFamily: settings.fontFamily, fontSize: `${settings.fontSize}px` }}
     >
       <div className="quick-report-toolbar flex flex-wrap items-center gap-1 border-b border-slate-300 bg-slate-100 p-2 print:hidden">
+        <button type="button" onClick={() => setFindDialogOpen(true)} className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold hover:bg-slate-50">
+          Find
+        </button>
         <button type="button" onClick={() => setCustomizing(true)} className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold hover:bg-slate-50">
           Customise Report
         </button>
@@ -815,8 +907,8 @@ const QuickReport = ({
           <tbody>
             {loading ? (
               <tr><td colSpan={activeColumns.length} className="px-3 py-8 text-center text-slate-500">Loading report...</td></tr>
-            ) : rows.length ? (
-              rows.map((row) => (
+            ) : visibleRows.length ? (
+              visibleRows.map((row) => (
                 <tr
                   key={row.id}
                   className="cursor-pointer border-b border-slate-100 hover:bg-teal-50 focus:bg-teal-50"
@@ -843,12 +935,12 @@ const QuickReport = ({
               <tr><td colSpan={activeColumns.length} className="px-3 py-8 text-center text-slate-500">No transactions found for this report.</td></tr>
             )}
           </tbody>
-          {!loading && rows.length && settings.showTotals ? (
+          {!loading && visibleRows.length && settings.showTotals ? (
             <tfoot className="border-t-2 border-slate-300 font-semibold">
               <tr>
                 {activeColumns.map(([key], index) => {
                   if (["debit", "credit"].includes(key)) {
-                    const total = rows.reduce((sum, row) => sum + row[key], 0);
+                    const total = visibleRows.reduce((sum, row) => sum + row[key], 0);
                     return <td key={key} className="px-2 py-2 text-right">{formatMoney(total, settings)}</td>;
                   }
                   if (key === "amount") {
@@ -1120,6 +1212,169 @@ const QuickReport = ({
                         >
                           Add document link
                         </button>
+                      </div>
+                    ) : null}
+                    {findDialogOpen ? (
+                      <div
+                        className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-3 print:hidden"
+                        role="presentation"
+                        onMouseDown={(event) => {
+                          if (event.target === event.currentTarget) closeFindDialog();
+                        }}
+                      >
+                        <section
+                          className="w-full max-w-5xl overflow-hidden border border-slate-400 bg-white text-sm shadow-2xl"
+                          role="dialog"
+                          aria-modal="true"
+                          aria-labelledby="ledger-find-title"
+                        >
+                          <header className="flex items-center justify-between bg-slate-800 px-4 py-2 text-white">
+                            <h2 id="ledger-find-title" className="font-semibold">Find in {accountName}</h2>
+                            <button
+                              type="button"
+                              aria-label="Close find"
+                              className="px-2 text-lg leading-none text-white/80 hover:text-white"
+                              onClick={closeFindDialog}
+                            >
+                              ×
+                            </button>
+                          </header>
+                          <div className="flex border-b border-slate-300 bg-slate-100 px-3 pt-2">
+                            {["simple", "advanced"].map((tab) => (
+                              <button
+                                key={tab}
+                                type="button"
+                                className={`-mb-px border border-b-0 px-3 py-1.5 capitalize ${findTab === tab ? "border-slate-300 bg-white font-semibold text-slate-900" : "border-transparent text-slate-600 hover:bg-slate-200"}`}
+                                aria-pressed={findTab === tab}
+                                onClick={() => setFindTab(tab)}
+                              >
+                                {tab}
+                              </button>
+                            ))}
+                          </div>
+                          <form onSubmit={applyFind} className="p-4">
+                            {findTab === "simple" ? (
+                              <div className="max-w-xl">
+                                <label htmlFor="ledger-find-text" className="mb-2 block font-semibold text-slate-700">
+                                  Find transactions containing
+                                </label>
+                                <input
+                                  id="ledger-find-text"
+                                  autoFocus
+                                  value={findText}
+                                  onChange={(event) => setFindText(event.target.value)}
+                                  className="w-full rounded border border-slate-300 px-3 py-2 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                                  placeholder="Search name, memo, date, amount, number, type, or aging due"
+                                />
+                                <p className="mt-2 text-xs text-slate-500">
+                                  Searches the current ledger report across all supported fields.
+                                </p>
+                              </div>
+                            ) : (
+                              <div className="grid gap-4 lg:grid-cols-[minmax(150px,0.8fr)_minmax(200px,1fr)_minmax(240px,1.3fr)]">
+                                <fieldset>
+                                  <legend className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-600">
+                                    Choose filter
+                                  </legend>
+                                  <select
+                                    size="7"
+                                    value={findField}
+                                    onChange={(event) => setFindField(event.target.value)}
+                                    className="w-full rounded border border-slate-300 bg-white p-2"
+                                    aria-label="Filter field"
+                                  >
+                                    {findFields.map(([field, label]) => (
+                                      <option key={field} value={field}>{label}</option>
+                                    ))}
+                                  </select>
+                                </fieldset>
+                                <div>
+                                  <label htmlFor="ledger-find-value" className="mb-2 block font-semibold text-slate-700">
+                                    {findFields.find(([field]) => field === findField)?.[1] || "Value"}
+                                  </label>
+                                  <div className="flex flex-col gap-2">
+                                    <input
+                                      id="ledger-find-value"
+                                      type={["date", "agingDue"].includes(findField) ? "date" : findField === "amount" ? "number" : "text"}
+                                      step={findField === "amount" ? "0.01" : undefined}
+                                      value={findValue}
+                                      onChange={(event) => setFindValue(event.target.value)}
+                                      className="w-full rounded border border-slate-300 px-3 py-2 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                                      placeholder={findField === "amount" ? "Enter amount" : "Enter value"}
+                                      aria-label={`Find by ${findFields.find(([field]) => field === findField)?.[1] || "value"}`}
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={!findValue.trim()}
+                                      className="self-start rounded border border-slate-300 bg-slate-50 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                      onClick={() => {
+                                        setFindFilters((current) => [
+                                          ...current,
+                                          { field: findField, value: findValue.trim() },
+                                        ]);
+                                        setFindValue("");
+                                      }}
+                                    >
+                                      Add filter
+                                    </button>
+                                  </div>
+                                </div>
+                                <div>
+                                  <h3 className="mb-2 font-semibold text-slate-700">Current choices</h3>
+                                  <div className="max-h-44 overflow-auto border border-slate-300">
+                                    <table className="w-full text-left">
+                                      <thead className="bg-slate-100 text-xs uppercase text-slate-600">
+                                        <tr><th className="px-2 py-1">Filter</th><th className="px-2 py-1">Set to</th><th><span className="sr-only">Remove</span></th></tr>
+                                      </thead>
+                                      <tbody>
+                                        {findFilters.length ? findFilters.map((filterChoice, index) => (
+                                          <tr key={`${filterChoice.field}-${index}`} className="border-t border-slate-200">
+                                            <td className="px-2 py-1.5">{findFields.find(([field]) => field === filterChoice.field)?.[1]}</td>
+                                            <td className="max-w-32 truncate px-2 py-1.5" title={filterChoice.value}>{filterChoice.value}</td>
+                                            <td className="px-2 py-1.5 text-right">
+                                              <button
+                                                type="button"
+                                                className="font-semibold text-red-700 hover:underline"
+                                                aria-label={`Remove ${filterChoice.field} filter`}
+                                                onClick={() => setFindFilters((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                                              >
+                                                Remove
+                                              </button>
+                                            </td>
+                                          </tr>
+                                        )) : (
+                                          <tr><td colSpan="3" className="px-2 py-4 text-center text-slate-500">No filters selected</td></tr>
+                                        )}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                            <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-4">
+                              <button
+                                type="submit"
+                                className="rounded bg-blue-700 px-5 py-2 font-semibold text-white hover:bg-blue-800"
+                              >
+                                Find
+                              </button>
+                              <button
+                                type="button"
+                                className="rounded border border-slate-300 bg-white px-5 py-2 font-semibold text-slate-700 hover:bg-slate-50"
+                                onClick={resetFind}
+                              >
+                                Reset
+                              </button>
+                              <button
+                                type="button"
+                                className="rounded border border-slate-300 bg-white px-5 py-2 font-semibold text-slate-700 hover:bg-slate-50"
+                                onClick={closeFindDialog}
+                              >
+                                Close
+                              </button>
+                            </div>
+                          </form>
+                        </section>
                       </div>
                     ) : null}
                   </section>

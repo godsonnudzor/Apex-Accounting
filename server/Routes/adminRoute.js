@@ -3236,7 +3236,7 @@ router.get("/api/reports/financial/details", async (req, res) => {
     const { data: entries, error } = await supabase
       .from("journal_entries")
       .select(
-        "id, entry_date, reference, description, source, journal_lines(id, account, debit, credit, memo, supplier_id, customer_id, employee_id, supplier:suppliers(name), customer:customers(name), employee:employees(first_name, last_name, users(name))), payment_records(payee)",
+        "id, entry_date, reference, description, source, supplier_bill:supplier_bills(due_date), journal_lines(id, account, debit, credit, memo, supplier_id, customer_id, employee_id, supplier:suppliers(name), customer:customers(name), employee:employees(first_name, last_name, users(name))), payment_records(payee)",
       )
       .eq("status", "posted")
       .order("entry_date", { ascending: false })
