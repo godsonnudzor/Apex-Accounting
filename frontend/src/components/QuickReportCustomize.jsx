@@ -112,7 +112,7 @@ const QuickReportCustomize = ({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-3 sm:p-6 print:hidden"
+      className="customize-report-modal fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-3 sm:p-6 print:hidden"
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onCancel();
@@ -121,7 +121,7 @@ const QuickReportCustomize = ({
       <section
         aria-labelledby="quick-report-customize-title"
         aria-modal="true"
-        className="quick-report-customize-dialog flex max-h-[92vh] w-full max-w-[930px] flex-col overflow-hidden border border-slate-400 bg-white text-sm text-slate-900 shadow-2xl"
+        className="customize-report-modal-content quick-report-customize-dialog flex max-h-[92vh] w-full max-w-[930px] flex-col overflow-hidden border border-slate-400 bg-white text-sm text-slate-900 shadow-2xl"
         role="dialog"
       >
         <header className="flex items-center justify-between bg-gradient-to-b from-slate-700 to-slate-800 px-4 py-2 text-white">
@@ -526,8 +526,8 @@ const QuickReportCustomize = ({
         </div>
 
         {helpOpen ? (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}>
-            <section aria-labelledby="quick-report-help-title" aria-modal="true" className="w-full max-w-md border border-slate-300 bg-white p-5 shadow-xl" role="dialog">
+          <div className="customize-report-help-modal fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}>
+            <section aria-labelledby="quick-report-help-title" aria-modal="true" className="customize-report-help-dialog w-full max-w-md overflow-auto border border-slate-300 bg-white p-5 shadow-xl" role="dialog">
               <h3 id="quick-report-help-title" className="text-lg font-semibold">QuickReport settings</h3>
               <p className="mt-2 text-sm text-slate-600">Choose the dates, basis, columns, sort order, filters, header and number formatting for this account report. Select OK to apply your changes, or Cancel to discard them.</p>
               <button type="button" className="mt-4 rounded border border-slate-300 px-4 py-1.5" onClick={() => setHelpOpen(false)}>Close Help</button>

@@ -26,10 +26,14 @@
   border-right: 1px solid var(--line);
   background: var(--panel);
 }
-.app-shell .chart-ledger-modal {
+.app-shell .chart-ledger-modal,
+.app-shell .customize-report-modal,
+.app-shell .customize-report-help-modal {
   left: var(--opened-documents-sidebar-width);
 }
-.app-shell .chart-ledger-modal-content {
+.app-shell .chart-ledger-modal-content,
+.app-shell .customize-report-modal-content,
+.app-shell .customize-report-help-dialog {
   max-height: calc(100vh - 2rem);
 }
 .global-open-documents-sidebar .open-documents {
@@ -1122,10 +1126,14 @@ button {
   .global-open-documents-sidebar .open-documents ul {
     max-height: 105px;
   }
-  .app-shell .chart-ledger-modal {
+  .app-shell .chart-ledger-modal,
+  .app-shell .customize-report-modal,
+  .app-shell .customize-report-help-modal {
     top: var(--opened-documents-sidebar-height);
   }
-  .app-shell .chart-ledger-modal-content {
+  .app-shell .chart-ledger-modal-content,
+  .app-shell .customize-report-modal-content,
+  .app-shell .customize-report-help-dialog {
     max-height: calc(100vh - var(--opened-documents-sidebar-height) - 1rem);
   }
   .dashboard {
