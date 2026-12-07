@@ -41,6 +41,7 @@ declare
   v_line_account record;
   v_journal_line record;
   v_line_subtotal numeric(14, 2) := 0;
+  v_paid_amount numeric(14, 2) := 0;
   v_bill_snapshot jsonb;
   v_previous jsonb;
   v_next jsonb;
@@ -59,12 +60,29 @@ begin
      or upper(v_bill.currency) <> upper(p_currency) then
     raise exception 'Supplier, transaction type, and currency cannot be changed';
   end if;
-  if exists (
+  if v_bill.document_type = 'bill' then
+    select coalesce(sum(allocation.amount), 0)
+      into v_paid_amount
+      from public.payment_allocations as allocation
+      join public.payment_records as payment
+        on payment.id = allocation.payment_record_id
+      join public.journal_entries as payment_entry
+        on payment_entry.id = payment.journal_entry_id
+     where allocation.supplier_bill_id = p_supplier_bill_id
+       and payment.settlement_type = 'supplier_payment'
+       and payment_entry.status = 'posted';
+    if v_paid_amount >= v_bill.total_amount then
+      raise exception 'Fully paid supplier bills cannot be edited';
+    end if;
+    if v_paid_amount >= p_total_amount then
+      raise exception 'Updated bill total must be greater than the amount already paid';
+    end if;
+  elsif exists (
     select 1
       from public.payment_allocations as allocation
      where allocation.supplier_bill_id = p_supplier_bill_id
   ) then
-    raise exception 'This transaction has payment allocations and cannot be edited';
+    raise exception 'Supplier transactions with payment allocations cannot be edited';
   end if;
   if p_bill_date is null
      or p_subtotal < 0
