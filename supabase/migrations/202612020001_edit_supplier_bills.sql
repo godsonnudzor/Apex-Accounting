@@ -31,6 +31,7 @@ declare
   v_line_account_id bigint;
   v_line_memo text;
   v_line_account record;
+  v_journal_line record;
   v_line_subtotal numeric(14, 2) := 0;
 begin
   select *
@@ -172,7 +173,7 @@ begin
   delete from public.journal_lines
    where journal_entry_id = v_entry_id;
 
-  for v_line in
+  for v_journal_line in
     select
       line.amount,
       coalesce(account.code, v_unclassified_account.code) as account_code,
@@ -187,9 +188,9 @@ begin
     )
     values (
       v_entry_id,
-      v_line.account_code || ' - ' || v_line.account_name,
-      case when p_document_type = 'credit' then 0 else v_line.amount end,
-      case when p_document_type = 'credit' then v_line.amount else 0 end,
+      v_journal_line.account_code || ' - ' || v_journal_line.account_name,
+      case when p_document_type = 'credit' then 0 else v_journal_line.amount end,
+      case when p_document_type = 'credit' then v_journal_line.amount else 0 end,
       coalesce(p_memo, 'Supplier transaction expense')
     );
   end loop;
