@@ -46,6 +46,7 @@ import TaxDataTable from "./components/TaxDataTable";
 import { useLoaderData } from "react-router-dom";
 import GroupAccount from "./Pages/GroupAccount";
 import AuditTrail from "./Pages/AuditTrail";
+import ShortcutLinks from "./components/ShortcutLinks";
 
 function AdminRoute({ children }) {
   const { user, loading } = useAuth();
@@ -480,13 +481,18 @@ function OpenDocumentTracker() {
     !user ||
     currentPath === "/" ||
     currentPath === "/signup" ||
-    ["/dashboard", "/EmployeeDashboard", "/employee-center"].includes(currentPath)
+    currentPath === "/dashboard"
   ) {
     return null;
   }
 
   return (
     <aside className="global-open-documents-sidebar">
+      <ShortcutLinks
+        className="nav-list"
+        pathname={currentPath}
+        navigate={router.navigate}
+      />
       <section className="open-documents" aria-label="Opened documents">
         <div className="open-documents-heading">
           <h2>Opened documents</h2>

@@ -46,6 +46,13 @@
   padding-top: 0;
   border-top: 0;
 }
+.global-open-documents-sidebar .nav-list {
+  margin-top: 0;
+  gap: 4px;
+}
+.global-open-documents-sidebar .sidebar-section-title {
+  margin-left: 8px;
+}
 .bill-app { min-height: 100vh; color: #25323a; background: #eef0ef; font-family: "Segoe UI", Arial, sans-serif; font-size: 12px; }
 .bill-toolbar { min-height: 78px; padding: 0 14px; background: #f4f4f2; border-bottom: 1px solid #c9cdcc; box-shadow: 0 1px 4px #0002; }
 .bill-tabs { height: 27px; display: flex; align-items: end; gap: 2px; }

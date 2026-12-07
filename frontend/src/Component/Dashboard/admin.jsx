@@ -7,6 +7,7 @@ import {
   readOpenedDocuments,
   removeOpenedDocument,
 } from "../../lib/openDocuments";
+import ShortcutLinks from "../../components/ShortcutLinks";
 
 const metrics = [
   {
@@ -515,61 +516,11 @@ function Admin() {
             Apex<span className="brand-muted"> / {isAdmin ? "finance" : "workspace"}</span>
           </span>
         </div>
-        <nav className="nav-list" aria-label="My shortcuts">
-          <p className="sidebar-section-title">My shortcuts</p>
-          <Link
-            className={`nav-item${location.pathname === (isAdmin ? "/dashboard" : "/EmployeeDashboard") ? " active" : ""}`}
-            to={isAdmin ? "/dashboard" : "/EmployeeDashboard"}
-            onClick={() => setMobileMenuOpen(false)}
-          >
-            <span aria-hidden="true">⌂</span>Home
-          </Link>
-          {(isAdmin || hasPermission("invoice") || hasPermission("bills")) && (
-            <Link
-              className={`nav-item${location.pathname.startsWith("/customers") ? " active" : ""}`}
-              to="/customersCenter"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              <span aria-hidden="true">♙</span>Customers
-            </Link>
-          )}
-          {(isAdmin || hasPermission("invoice") || hasPermission("bills")) && (
-            <Link
-              className={`nav-item${location.pathname.startsWith("/suppliers") ? " active" : ""}`}
-              to="/suppliersCenter"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              <span aria-hidden="true">▤</span>Suppliers
-            </Link>
-          )}
-          {(isAdmin || hasPermission("employeeManagement")) && (
-            <Link
-              className={`nav-item${location.pathname.startsWith("/employees") ? " active" : ""}`}
-              to="/employees"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              <span aria-hidden="true">♟</span>Employees
-            </Link>
-          )}
-          {(isAdmin || hasPermission("writeCheque")) && (
-            <Link
-              className={`nav-item${["/write-cheque", "/deposits", "/journal", "/bank-reconciliation"].some((path) => location.pathname.startsWith(path)) ? " active" : ""}`}
-              to="/write-cheque"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              <span aria-hidden="true">▣</span>Online banking
-            </Link>
-          )}
-          {(isAdmin || hasPermission("reports") || hasPermission("writeCheque")) && (
-            <Link
-              className={`nav-item${location.pathname.startsWith("/financial-reports") ? " active" : ""}`}
-              to="/financial-reports/profit-loss"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              <span aria-hidden="true">▥</span>Reports
-            </Link>
-          )}
-        </nav>
+        <ShortcutLinks
+          pathname={location.pathname}
+          navigate={navigate}
+          onNavigate={() => setMobileMenuOpen(false)}
+        />
         <section className="open-documents" aria-label="Opened documents">
           <div className="open-documents-heading">
             <h2>Opened documents</h2>
