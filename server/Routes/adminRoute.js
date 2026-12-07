@@ -3071,17 +3071,27 @@ router.get("/api/reports/financial", async (req, res) => {
       : String(new Date().getUTCFullYear());
     const { data: accounts, error: accountError } = await supabase
       .from("ledger_accounts")
-      .select("id, code, name, account_type")
-      .eq("is_active", true)
+      .select("id, code, name, account_type, is_active")
       .order("code");
     if (accountError) throw accountError;
-    const { data: entries, error: entriesError } = await supabase
-      .from("journal_entries")
-      .select(
-        "id, entry_date, reference, description, source, journal_lines(account, debit, credit, memo)",
-      )
-      .eq("status", "posted");
-    if (entriesError) throw entriesError;
+    const entries = [];
+    let offset = 0;
+    let entryBatch = [];
+    do {
+      const { data, error } = await supabase
+        .from("journal_entries")
+        .select(
+          "id, entry_date, reference, description, source, journal_lines(account, debit, credit, memo)",
+        )
+        .eq("status", "posted")
+        .order("entry_date")
+        .order("id")
+        .range(offset, offset + 999);
+      if (error) throw error;
+      entryBatch = data || [];
+      entries.push(...entryBatch);
+      offset += entryBatch.length;
+    } while (entryBatch.length === 1000);
     const months = Array.from({ length: 12 }, (_, index) => {
       const date = new Date();
       date.setUTCDate(1);
@@ -3096,33 +3106,66 @@ router.get("/api/reports/financial", async (req, res) => {
         }),
       };
     });
-    const yearEntries = (entries || []).filter((entry) =>
+    const yearEntries = entries.filter((entry) =>
       String(entry.entry_date || "").startsWith(year),
     );
-    const balances = yearEntries.reduce((summary, entry) => {
-      (entry.journal_lines || []).forEach((line) => {
-        summary[line.account] =
-          (summary[line.account] || 0) +
-          Number(line.debit || 0) -
-          Number(line.credit || 0);
+    const yearEnd = `${year}-12-31`;
+    const throughYearEntries = entries.filter(
+      (entry) => String(entry.entry_date || "") <= yearEnd,
+    );
+    const balancesFor = (sourceEntries) =>
+      sourceEntries.reduce((summary, entry) => {
+        (entry.journal_lines || []).forEach((line) => {
+          summary[line.account] =
+            (summary[line.account] || 0) +
+            Number(line.debit || 0) -
+            Number(line.credit || 0);
+        });
+        return summary;
+      }, {});
+    const balancesForYear = balancesFor(yearEntries);
+    const balancesThroughYear = balancesFor(throughYearEntries);
+    const rowsFor = (balances) =>
+      (accounts || []).map((account) => {
+        const rawBalance =
+          balances[`${account.code} - ${account.name}`] || 0;
+        const balance = ["liability", "equity", "income"].includes(
+          account.account_type,
+        )
+          ? -rawBalance
+          : rawBalance;
+        return { ...account, balance };
       });
-      return summary;
-    }, {});
-    const rows = (accounts || []).map((account) => {
-      const rawBalance = balances[`${account.code} - ${account.name}`] || 0;
-      const balance = ["liability", "equity", "income"].includes(
-        account.account_type,
-      )
-        ? -rawBalance
-        : rawBalance;
-      return { ...account, balance };
-    });
-    const profitLoss = rows.filter((account) =>
+    const yearRows = rowsFor(balancesForYear);
+    const closingRows = rowsFor(balancesThroughYear);
+    const hasBalanceOrIsActive = (account) =>
+      account.is_active || Math.abs(account.balance) >= 0.005;
+    const profitLoss = yearRows.filter(
+      (account) =>
+        ["income", "expense"].includes(account.account_type) &&
+        hasBalanceOrIsActive(account),
+    );
+    const balanceSheet = closingRows.filter(
+      (account) =>
+        ["asset", "liability", "equity"].includes(account.account_type) &&
+        hasBalanceOrIsActive(account),
+    );
+    const cumulativeProfitLoss = closingRows.filter((account) =>
       ["income", "expense"].includes(account.account_type),
     );
-    const balanceSheet = rows.filter((account) =>
-      ["asset", "liability", "equity"].includes(account.account_type),
-    );
+    const totalForType = (sourceRows, type) =>
+      sourceRows
+        .filter((account) => account.account_type === type)
+        .reduce((sum, account) => sum + account.balance, 0);
+    const assetsTotal = totalForType(balanceSheet, "asset");
+    const liabilitiesTotal = totalForType(balanceSheet, "liability");
+    const equityAccountsTotal = totalForType(balanceSheet, "equity");
+    const retainedEarnings =
+      totalForType(cumulativeProfitLoss, "income") -
+      totalForType(cumulativeProfitLoss, "expense");
+    const totalEquity = equityAccountsTotal + retainedEarnings;
+    const liabilitiesAndEquityTotal = liabilitiesTotal + totalEquity;
+    const balanceSheetDifference = assetsTotal - liabilitiesAndEquityTotal;
     const monthlyRaw = {};
     months.forEach((month) => {
       monthlyRaw[month.key] = {};
@@ -3154,7 +3197,12 @@ router.get("/api/reports/financial", async (req, res) => {
         return { ...account, months: values };
       });
     const monthlyProfitLoss = monthlyRows(profitLoss, false);
-    const monthlyBalanceSheet = monthlyRows(balanceSheet, true);
+      const monthlyBalanceSheet = monthlyRows(
+        yearRows.filter((account) =>
+          ["asset", "liability", "equity"].includes(account.account_type),
+        ),
+        true,
+      );
     const monthlyNetProfit = months.map((_, index) =>
       monthlyProfitLoss.reduce(
         (sum, account) =>
@@ -3177,10 +3225,16 @@ router.get("/api/reports/financial", async (req, res) => {
         0,
       ),
       balanceSheet,
-      balanceSheetTotal: balanceSheet.reduce(
-        (sum, account) => sum + account.balance,
-        0,
-      ),
+      balanceSheetTotal: assetsTotal,
+      balanceSheetSummary: {
+        assets: assetsTotal,
+        liabilities: liabilitiesTotal,
+        equityAccounts: equityAccountsTotal,
+        retainedEarnings,
+        totalEquity,
+        liabilitiesAndEquity: liabilitiesAndEquityTotal,
+        difference: balanceSheetDifference,
+      },
       months,
       monthlyProfitLoss,
       monthlyBalanceSheet,

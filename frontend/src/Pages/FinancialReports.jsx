@@ -66,8 +66,29 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
     (sum, account) => sum + Number(account.balance || 0),
     0,
   );
-  const total =
-    reportType === "profit-loss" ? report?.netProfit : report?.balanceSheetTotal;
+  const netProfit = report?.netProfit;
+  const balanceSheetSummary = report?.balanceSheetSummary || {};
+  const balanceSheetRows = report?.balanceSheet || [];
+  const balanceSheetSections = [
+    {
+      title: "Assets",
+      accountType: "asset",
+      total: Number(balanceSheetSummary.assets || 0),
+      totalLabel: "Total assets",
+    },
+    {
+      title: "Liabilities",
+      accountType: "liability",
+      total: Number(balanceSheetSummary.liabilities || 0),
+      totalLabel: "Total liabilities",
+    },
+    {
+      title: "Equity",
+      accountType: "equity",
+      total: Number(balanceSheetSummary.totalEquity || 0),
+      totalLabel: "Total equity",
+    },
+  ];
 
   const showLedgerDetails = async (account) => {
     setDetailLoading(true);
@@ -105,7 +126,9 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
               </p>
               <h1 className="mt-1 text-3xl font-bold text-slate-900">{reportTitle}</h1>
               <p className="mt-2 text-sm text-slate-500">
-                Detailed statement for {year}, based on posted journal entries.
+                {reportType === "balance-sheet"
+                  ? `Balances as of December 31, ${year}, based on posted journal entries.`
+                  : `Detailed statement for ${year}, based on posted journal entries.`}
               </p>
             </div>
             <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
@@ -180,7 +203,7 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
                   ))}
                   <div className="mt-5 flex justify-between border-t-2 border-slate-300 pt-4 font-bold text-slate-900 md:col-span-2">
                     <span>Net profit / loss</span>
-                    <span>{money(total)}</span>
+                    <span>{money(netProfit)}</span>
                   </div>
                 </div>
               ) : (
@@ -193,40 +216,98 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
                         <th className="px-3 py-2 text-right">Balance</th>
                       </tr>
                     </thead>
-                    <tbody>
-                      {(report.balanceSheet || []).map((account) => (
-                        <tr
-                          key={account.code}
-                          className="border-t border-slate-100"
-                          onContextMenu={(event) => {
-                            event.preventDefault();
-                            showLedgerDetails(account);
-                          }}
-                        >
-                          <td className="px-3 py-3">
-                            <button
-                              type="button"
-                              className="text-left font-semibold text-slate-800 hover:text-teal-700"
-                              onClick={() => showLedgerDetails(account)}
-                            >
-                              {account.code} - {account.name}
-                            </button>
-                          </td>
-                          <td className="px-3 py-3 capitalize text-slate-600">
-                            {account.account_type}
-                          </td>
-                          <td className="px-3 py-3 text-right">
-                            {money(account.balance)}
+                    {balanceSheetSections.map((section) => (
+                      <tbody key={section.title}>
+                        <tr className="border-t border-slate-300 bg-slate-50 font-semibold text-slate-800">
+                          <td colSpan="3" className="px-3 py-3 uppercase tracking-wide">
+                            {section.title}
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
+                        {balanceSheetRows
+                          .filter(
+                            (account) => account.account_type === section.accountType,
+                          )
+                          .map((account) => (
+                            <tr
+                              key={account.code}
+                              className="border-t border-slate-100"
+                              onContextMenu={(event) => {
+                                event.preventDefault();
+                                showLedgerDetails(account);
+                              }}
+                            >
+                              <td className="px-3 py-3">
+                                <button
+                                  type="button"
+                                  className="text-left font-semibold text-slate-800 hover:text-teal-700"
+                                  onClick={() => showLedgerDetails(account)}
+                                >
+                                  {account.code} - {account.name}
+                                </button>
+                              </td>
+                              <td className="px-3 py-3 capitalize text-slate-600">
+                                {account.account_type}
+                              </td>
+                              <td className="px-3 py-3 text-right">
+                                {money(account.balance)}
+                              </td>
+                            </tr>
+                          ))}
+                        {section.accountType === "equity" ? (
+                          <tr className="border-t border-slate-100">
+                            <td className="px-3 py-3 font-semibold text-slate-800">
+                              Retained earnings / accumulated profit
+                            </td>
+                            <td className="px-3 py-3 text-slate-600">Cumulative result</td>
+                            <td className="px-3 py-3 text-right">
+                              {money(balanceSheetSummary.retainedEarnings)}
+                            </td>
+                          </tr>
+                        ) : null}
+                        <tr className="border-t border-slate-200 font-semibold text-slate-800">
+                          <td colSpan="2" className="px-3 py-3">
+                            {section.totalLabel}
+                          </td>
+                          <td className="px-3 py-3 text-right">
+                            {money(section.total)}
+                          </td>
+                        </tr>
+                      </tbody>
+                    ))}
                     <tfoot>
                       <tr className="border-t-2 border-slate-300 font-bold text-slate-900">
                         <td colSpan="2" className="px-3 py-3">
-                          Balance sheet total
+                          Total assets
                         </td>
-                        <td className="px-3 py-3 text-right">{money(total)}</td>
+                        <td className="px-3 py-3 text-right">
+                          {money(balanceSheetSummary.assets)}
+                        </td>
+                      </tr>
+                      <tr className="border-t border-slate-300 font-bold text-slate-900">
+                        <td colSpan="2" className="px-3 py-3">
+                          Total liabilities and equity
+                        </td>
+                        <td className="px-3 py-3 text-right">
+                          {money(balanceSheetSummary.liabilitiesAndEquity)}
+                        </td>
+                      </tr>
+                      <tr className="border-t border-slate-200">
+                        <td colSpan="2" className="px-3 py-3 font-semibold text-slate-700">
+                          Balance check
+                        </td>
+                        <td
+                          className={`px-3 py-3 text-right font-semibold ${
+                            Math.abs(Number(balanceSheetSummary.difference || 0)) < 0.01
+                              ? "text-emerald-700"
+                              : "text-red-700"
+                          }`}
+                        >
+                          {Math.abs(Number(balanceSheetSummary.difference || 0)) < 0.01
+                            ? "Balanced"
+                            : `Out by ${money(
+                                Math.abs(Number(balanceSheetSummary.difference || 0)),
+                              )}`}
+                        </td>
                       </tr>
                     </tfoot>
                   </table>
