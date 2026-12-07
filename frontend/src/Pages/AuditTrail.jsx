@@ -71,7 +71,7 @@ const AuditTrail = () => {
           </p>
           <h1 className="mt-1 text-3xl font-bold text-slate-900">Audit Trail</h1>
           <p className="mt-2 text-sm text-slate-600">
-            Journal edits and voids, including who changed them, when, the ledger page, and before-and-after values.
+            Journal edits and voids, plus supplier bill and credit updates, including who changed them, when, the page, and before-and-after values.
           </p>
         </div>
         {error ? (

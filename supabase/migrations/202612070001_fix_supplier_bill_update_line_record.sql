@@ -1,3 +1,8 @@
+drop function if exists public.update_supplier_bill_transaction(
+  bigint, bigint, varchar, date, date, varchar, varchar, varchar,
+  numeric, numeric, numeric, numeric, boolean, text, jsonb
+);
+
 create or replace function public.update_supplier_bill_transaction(
   p_supplier_bill_id bigint,
   p_supplier_id bigint,
@@ -13,7 +18,10 @@ create or replace function public.update_supplier_bill_transaction(
   p_total_amount numeric,
   p_bill_received boolean,
   p_memo text,
-  p_lines jsonb
+  p_lines jsonb,
+  p_actor_id bigint,
+  p_actor_name text,
+  p_page text
 )
 returns void
 language plpgsql
@@ -33,6 +41,9 @@ declare
   v_line_account record;
   v_journal_line record;
   v_line_subtotal numeric(14, 2) := 0;
+  v_bill_snapshot jsonb;
+  v_previous jsonb;
+  v_next jsonb;
 begin
   select *
     into v_bill
@@ -128,6 +139,35 @@ begin
   if not found then
     raise exception 'Unclassified supplier expense ledger account is required';
   end if;
+
+  select to_jsonb(bill) || jsonb_build_object(
+    'lines',
+    coalesce(
+      jsonb_agg(
+        jsonb_build_object(
+          'ledgerAccountId', line.ledger_account_id,
+          'ledgerAccount', case
+            when account.id is null then null
+            else account.code || ' - ' || account.name
+          end,
+          'amount', line.amount,
+          'memo', line.memo
+        )
+        order by line.id
+      ) filter (where line.id is not null),
+      '[]'::jsonb
+    )
+  )
+    into v_bill_snapshot
+    from public.supplier_bills as bill
+    left join public.supplier_bill_lines as line
+      on line.supplier_bill_id = bill.id
+    left join public.ledger_accounts as account
+      on account.id = line.ledger_account_id
+   where bill.id = p_supplier_bill_id
+   group by bill.id;
+  v_previous := public.journal_entry_audit_snapshot(v_entry_id)
+    || jsonb_build_object('supplierBill', v_bill_snapshot);
 
   update public.supplier_bills
      set bill_date = p_bill_date,
@@ -234,14 +274,55 @@ begin
       else 'Supplier bill payable'
     end
   );
+
+  select to_jsonb(bill) || jsonb_build_object(
+    'lines',
+    coalesce(
+      jsonb_agg(
+        jsonb_build_object(
+          'ledgerAccountId', line.ledger_account_id,
+          'ledgerAccount', case
+            when account.id is null then null
+            else account.code || ' - ' || account.name
+          end,
+          'amount', line.amount,
+          'memo', line.memo
+        )
+        order by line.id
+      ) filter (where line.id is not null),
+      '[]'::jsonb
+    )
+  )
+    into v_bill_snapshot
+    from public.supplier_bills as bill
+    left join public.supplier_bill_lines as line
+      on line.supplier_bill_id = bill.id
+    left join public.ledger_accounts as account
+      on account.id = line.ledger_account_id
+   where bill.id = p_supplier_bill_id
+   group by bill.id;
+  v_next := public.journal_entry_audit_snapshot(v_entry_id)
+    || jsonb_build_object('supplierBill', v_bill_snapshot);
+  insert into public.accounting_audit_trail (
+    actor_user_id, actor_name, action, entry_id, page, previous_values, new_values
+  )
+  values (
+    p_actor_id,
+    coalesce(nullif(trim(p_actor_name), ''), 'Unknown user'),
+    'updated',
+    v_entry_id,
+    coalesce(nullif(trim(p_page), ''), 'Supplier transaction'),
+    v_previous,
+    v_next
+  );
 end;
 $$;
 
 revoke all on function public.update_supplier_bill_transaction(
   bigint, bigint, varchar, date, date, varchar, varchar, varchar,
-  numeric, numeric, numeric, numeric, boolean, text, jsonb
+  numeric, numeric, numeric, numeric, boolean, text, jsonb, bigint, text, text
 ) from public, anon, authenticated;
 grant execute on function public.update_supplier_bill_transaction(
   bigint, bigint, varchar, date, date, varchar, varchar, varchar,
-  numeric, numeric, numeric, numeric, boolean, text, jsonb
+  numeric, numeric, numeric, numeric, boolean, text, jsonb, bigint, text, text
 ) to service_role;

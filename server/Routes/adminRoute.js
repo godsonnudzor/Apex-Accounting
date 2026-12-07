@@ -2118,7 +2118,7 @@ router.post("/api/supplier-bills", async (req, res) => {
 
 const updateSupplierBill = async (req, res) => {
   try {
-    const { allowed } = await canUseAccounting(req, [
+    const { currentUser, allowed } = await canUseAccounting(req, [
       "bills",
       "write_cheque",
     ]);
@@ -2198,6 +2198,7 @@ const updateSupplierBill = async (req, res) => {
         .status(400)
         .json({ message: "Transaction total must be greater than zero" });
 
+    const actorName = await getAccountingActorName(currentUser);
     const { error: updateError } = await supabase.rpc(
       "update_supplier_bill_transaction",
       {
@@ -2216,6 +2217,9 @@ const updateSupplierBill = async (req, res) => {
         p_bill_received: req.body?.billReceived !== false,
         p_memo: String(req.body?.memo || "").trim() || null,
         p_lines: normalizedLines,
+        p_actor_id: currentUser.id,
+        p_actor_name: actorName,
+        p_page: documentType === "credit" ? "Supplier credit" : "Supplier bill",
       },
     );
     if (updateError) throw updateError;
