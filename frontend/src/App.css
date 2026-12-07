@@ -2,6 +2,8 @@
   min-height: 100vh;
 }
 .app-shell {
+  --opened-documents-sidebar-width: 238px;
+  --opened-documents-sidebar-height: 0px;
   display: flex;
   min-height: 100vh;
 }
@@ -17,12 +19,18 @@
   position: sticky;
   z-index: 50;
   top: 0;
-  flex: 0 0 238px;
+  flex: 0 0 var(--opened-documents-sidebar-width);
   height: 100vh;
   padding: 22px 15px;
   overflow-y: auto;
   border-right: 1px solid var(--line);
   background: var(--panel);
+}
+.app-shell .chart-ledger-modal {
+  left: var(--opened-documents-sidebar-width);
+}
+.app-shell .chart-ledger-modal-content {
+  max-height: calc(100vh - 2rem);
 }
 .global-open-documents-sidebar .open-documents {
   margin-top: 0;
@@ -1078,6 +1086,12 @@ button {
   color: #c8685a;
 }
 @media (max-width: 1050px) {
+  .app-shell {
+    --opened-documents-sidebar-width: 205px;
+  }
+  .global-open-documents-sidebar {
+    flex-basis: var(--opened-documents-sidebar-width);
+  }
   .sidebar {
     width: 205px;
   }
@@ -1093,6 +1107,8 @@ button {
 }
 @media (max-width: 760px) {
   .app-shell {
+    --opened-documents-sidebar-width: 0px;
+    --opened-documents-sidebar-height: 180px;
     display: block;
   }
   .global-open-documents-sidebar {
@@ -1105,6 +1121,12 @@ button {
   }
   .global-open-documents-sidebar .open-documents ul {
     max-height: 105px;
+  }
+  .app-shell .chart-ledger-modal {
+    top: var(--opened-documents-sidebar-height);
+  }
+  .app-shell .chart-ledger-modal-content {
+    max-height: calc(100vh - var(--opened-documents-sidebar-height) - 1rem);
   }
   .dashboard {
     display: block;

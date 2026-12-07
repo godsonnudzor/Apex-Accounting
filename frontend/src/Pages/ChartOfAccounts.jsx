@@ -652,7 +652,7 @@ const ChartOfAccounts = () => {
 
         {selectedAccount ? (
           <div
-            className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-3 md:p-6"
+            className="chart-ledger-modal fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-3 md:p-6"
             role="presentation"
             onMouseDown={(event) => {
               if (event.target === event.currentTarget) {
@@ -662,7 +662,7 @@ const ChartOfAccounts = () => {
             }}
           >
             <section
-              className="flex max-h-[92vh] w-full max-w-7xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
+              className="chart-ledger-modal-content flex max-h-[92vh] w-full max-w-7xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
               role="dialog"
               aria-modal="true"
               aria-labelledby="individual-ledger-title"
