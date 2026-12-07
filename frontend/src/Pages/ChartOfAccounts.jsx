@@ -651,30 +651,62 @@ const ChartOfAccounts = () => {
         ) : null}
 
         {selectedAccount ? (
-          <section className="mt-8 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="mb-4">
-              <div>
+          <div
+            className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-3 md:p-6"
+            role="presentation"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) {
+                setSelectedAccount(null);
+                setLedgerFindOpen(false);
+              }
+            }}
+          >
+            <section
+              className="flex max-h-[92vh] w-full max-w-7xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="individual-ledger-title"
+            >
+              <header className="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-3">
+                <div>
                 <p className="text-sm font-semibold uppercase tracking-wider text-teal-600">
                   Individual ledger report
                 </p>
-                <h2 className="mt-1 text-xl font-bold text-slate-900">
+                <h2 id="individual-ledger-title" className="mt-1 text-xl font-bold text-slate-900">
                   {selectedAccount.partyType
                     ? `${selectedAccount.partyType[0].toUpperCase()}${selectedAccount.partyType.slice(1)}: ${selectedAccount.name}`
                     : `${selectedAccount.code} - ${selectedAccount.name}`}
                 </h2>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close ledger report"
+                  className="rounded border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                  onClick={() => {
+                    setSelectedAccount(null);
+                    setLedgerFindOpen(false);
+                  }}
+                >
+                  Close
+                </button>
+              </header>
+              <div className="overflow-auto p-3 md:p-5">
+                <QuickReport
+                  account={selectedAccount}
+                  entries={ledgerEntries}
+                  loading={ledgerLoading}
+                  findOpen={ledgerFindOpen}
+                  onFindClose={() => setLedgerFindOpen(false)}
+                  sourcePage="Chart of Accounts · Individual Ledger"
+                  onRefresh={() => openLedgerReport(selectedAccount)}
+                  onClose={() => {
+                    setSelectedAccount(null);
+                    setLedgerFindOpen(false);
+                  }}
+                />
               </div>
-            </div>
-            <QuickReport
-              account={selectedAccount}
-              entries={ledgerEntries}
-              loading={ledgerLoading}
-              findOpen={ledgerFindOpen}
-              onFindClose={() => setLedgerFindOpen(false)}
-              sourcePage="Chart of Accounts · Individual Ledger"
-              onRefresh={() => openLedgerReport(selectedAccount)}
-              onClose={() => setSelectedAccount(null)}
-            />
-          </section>
+            </section>
+          </div>
         ) : null}
         {ledgerContextMenu ? (
           <div
