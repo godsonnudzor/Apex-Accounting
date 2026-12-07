@@ -3737,7 +3737,7 @@ router.get("/api/journal", async (req, res) => {
       const { data: entry, error: entryError } = await supabase
         .from("journal_entries")
         .select(
-          "id, entry_date, reference, description, source, status, journal_lines(id, account, debit, credit, memo, supplier_id, customer_id, employee_id), payment_records(id, payment_type, payment_number, payment_date, payee, bank_account, cash_bank_account_id, amount, memo, settlement_type, customer_id, supplier_id, currency, payment_allocations(id, amount, customer_invoice_id, supplier_bill_id, customer_invoice:customer_invoices(id, invoice_number, currency), supplier_bill:supplier_bills(id, reference, currency, document_type)))",
+          "id, entry_date, reference, description, source, status, supplier_bill_id, customer_invoice_id, journal_lines(id, account, debit, credit, memo, supplier_id, customer_id, employee_id), payment_records(id, payment_type, payment_number, payment_date, payee, bank_account, cash_bank_account_id, amount, memo, settlement_type, customer_id, supplier_id, currency, payment_allocations(id, amount, customer_invoice_id, supplier_bill_id, customer_invoice:customer_invoices(id, invoice_number, currency, invoice_date, total_amount), supplier_bill:supplier_bills(id, reference, currency, document_type, bill_date, due_date, total_amount)))",
         )
         .eq("id", entryId)
         .maybeSingle();

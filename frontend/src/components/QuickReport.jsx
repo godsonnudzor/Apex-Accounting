@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { getApiUrl, readApiResponse } from "../context/auth";
+import { useLocation, useNavigate } from "react-router-dom";
+import { getApiUrl, readApiResponse, useAuth } from "../context/auth";
 import QuickReportCustomize from "./QuickReportCustomize";
 
 const columns = [
@@ -165,6 +166,9 @@ const QuickReport = ({
   onRefresh,
   onClose,
 }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { hasPermission } = useAuth();
   const accountName = account?.partyType
     ? `${account.partyType[0].toUpperCase()}${account.partyType.slice(1)}: ${account.name}`
     : `${account?.code || ""} - ${account?.name || account?.account || ""}`.replace(
@@ -503,6 +507,35 @@ const QuickReport = ({
         throw new Error(result.message || "Unable to open journal entry");
       }
       const entry = result.entry;
+      if (entry.status === "posted") {
+        const returnTo = `${location.pathname}${location.search}`;
+        if (entry.source === "manual" && hasPermission("writeCheque")) {
+          navigate("/journal", { state: { entryId: entry.id, returnTo } });
+          return;
+        }
+        if (entry.supplier_bill_id && hasPermission("bills")) {
+          navigate("/bill", {
+            state: { billId: entry.supplier_bill_id, returnTo },
+          });
+          return;
+        }
+        if (isDirectPayment(entry) && hasPermission("writeCheque")) {
+          navigate("/write-cheque", { state: { entryId: entry.id, returnTo } });
+          return;
+        }
+        if (
+          isSettlement(entry) &&
+          (entry.source === "supplier_payment"
+            ? hasPermission("bills") || hasPermission("writeCheque")
+            : hasPermission("invoice") || hasPermission("bills"))
+        ) {
+          navigate(
+            entry.source === "receipt" ? "/receipts" : "/supplier-payments",
+            { state: { entryId: entry.id, returnTo } },
+          );
+          return;
+        }
+      }
       const payment = entry.payment_records?.[0] || null;
       const savedAllocations = (payment?.payment_allocations || []).map((allocation) => {
         const document = allocation.customer_invoice || allocation.supplier_bill;
@@ -688,11 +721,21 @@ const QuickReport = ({
         entry.payment_records?.[0]?.settlement_type === entry.source,
     );
 
-  const canEditEntry = (entry = openedEntry) =>
-    Boolean(
+  const canEditEntry = (entry = openedEntry) => {
+    const hasPermissionToEdit =
+      entry?.source === "manual" || isDirectPayment(entry)
+        ? hasPermission("writeCheque")
+        : entry?.source === "receipt"
+          ? hasPermission("invoice") || hasPermission("bills")
+          : entry?.source === "supplier_payment"
+            ? hasPermission("bills") || hasPermission("writeCheque")
+            : false;
+    return Boolean(
       entry?.status === "posted" &&
+        hasPermissionToEdit &&
         (entry.source === "manual" || isDirectPayment(entry) || isSettlement(entry)),
     );
+  };
 
   const saveEntry = async (event) => {
     event.preventDefault();

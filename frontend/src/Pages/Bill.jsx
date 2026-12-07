@@ -213,7 +213,7 @@ function Bill() {
 				setBill((current) => ({ ...current, supplierId: currentSupplierId }));
 				notify("Transaction saved; ready for a new bill");
 			}
-			if (afterSave === "close") navigate("/suppliersCenter");
+			if (afterSave === "close") navigate(location.state?.returnTo || "/suppliersCenter");
 		} catch (saveError) {
 			setLookupError(saveError.message);
 		} finally {
@@ -231,7 +231,7 @@ function Bill() {
 				<div className="bill-tools">
 					<button onClick={() => notify("Saved transactions are listed in Supplier Center")}>Find</button>
 					<button onClick={clearBill}>New</button>
-					<button onClick={() => saveBill(editing ? "close" : "stay")} disabled={saving || billLoading}>{saving ? "Saving..." : editing ? "Save changes & Close" : "Save"}</button>
+					<button onClick={() => saveBill(editing ? "close" : "stay")} disabled={saving || billLoading}>{saving ? "Saving..." : editing ? "Update & Close" : "Save"}</button>
 					<button onClick={clearBill}>Delete</button>
 					<button onClick={() => notify("Bill memorized")}>Memorise</button>
 					<button onClick={() => window.print()}>Print</button>
@@ -252,7 +252,7 @@ function Bill() {
 				<section className="bill-sheet">
 					<div className="bill-heading">
 						<div>
-							<Link className="bill-back" to="/suppliersCenter">Back to suppliers</Link>
+							<Link className="bill-back" to={location.state?.returnTo || "/suppliersCenter"}>{editing ? "Back to report" : "Back to suppliers"}</Link>
 							<h1>{documentType === "credit" ? "Supplier Credit" : "Bill"}</h1>
 							<p>Record what your business owes and keep every split accounted for.</p>
 						</div>
@@ -298,7 +298,7 @@ function Bill() {
 						</div>
 					</div>
 
-					<div className="bill-footer-actions"><span>Exchange rate 1 GHC = <input defaultValue="1" aria-label="Exchange rate" /> GHC</span><div><button onClick={() => saveBill("close")} disabled={saving || billLoading}>{editing ? "Save changes & Close" : "Save & Close"}</button><button className="bill-primary" onClick={() => saveBill("new")} disabled={saving || billLoading}>Save &amp; New</button><button onClick={clearBill}>Clear</button></div></div>
+					<div className="bill-footer-actions"><span>Exchange rate 1 GHC = <input defaultValue="1" aria-label="Exchange rate" /> GHC</span><div><button onClick={() => saveBill("close")} disabled={saving || billLoading}>{editing ? "Update & Close" : "Save & Close"}</button><button className="bill-primary" onClick={() => saveBill(editing ? "stay" : "new")} disabled={saving || billLoading}>{editing ? "Update" : "Save & New"}</button><button onClick={clearBill}>Clear</button></div></div>
 				</section>
 
 				<aside className="bill-sidebar">

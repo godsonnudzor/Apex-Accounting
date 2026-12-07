@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { getApiUrl, readApiResponse } from "../context/auth";
 
 const blankLine = () => ({
@@ -23,6 +24,10 @@ const accountTypeLabels = {
 };
 
 const Journal = () => {
+  const location = useLocation();
+  const [editingEntryId, setEditingEntryId] = useState(null);
+  const [editingEntry, setEditingEntry] = useState(null);
+  const [lookupsLoaded, setLookupsLoaded] = useState(false);
   const [entries, setEntries] = useState([]);
   const [accounts, setAccounts] = useState([]);
   const [parties, setParties] = useState({
@@ -127,8 +132,62 @@ const Journal = () => {
         if (!response.ok) throw new Error(result.message || "Unable to load ledger accounts");
         setAccounts(result.accounts || []);
       }),
-    ]).catch((loadError) => setError(loadError.message));
+    ])
+      .then(() => setLookupsLoaded(true))
+      .catch((loadError) => setError(loadError.message));
   }, []);
+
+  useEffect(() => {
+    const entryId = location.state?.entryId;
+    if (!entryId) return undefined;
+    let active = true;
+    fetch(getApiUrl(`/api/journal?id=${encodeURIComponent(entryId)}`), {
+      credentials: "include",
+    })
+      .then(async (response) => {
+        const result = await readApiResponse(response);
+        if (!response.ok) {
+          throw new Error(result.message || "Unable to load journal entry");
+        }
+        if (result.entry?.source !== "manual") {
+          throw new Error("This transaction is not a manual journal entry");
+        }
+        if (active) {
+          setEditingEntryId(result.entry.id);
+          setEditingEntry(result.entry);
+        }
+      })
+      .catch((loadError) => {
+        if (active) setError(loadError.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [location.state?.entryId]);
+
+  useEffect(() => {
+    if (!editingEntry || !lookupsLoaded) return;
+    setForm({
+      entryDate: editingEntry.entry_date || "",
+      reference: editingEntry.reference || "",
+      description: editingEntry.description || "",
+    });
+    setLines((editingEntry.journal_lines || []).map((line) => ({
+      accountSelection: line.supplier_id
+        ? `supplier:${line.supplier_id}`
+        : line.customer_id
+          ? `customer:${line.customer_id}`
+          : line.employee_id
+            ? `employee:${line.employee_id}`
+            : `ledger:${line.account}`,
+      debit: String(line.debit || ""),
+      credit: String(line.credit || ""),
+      memo: line.memo || "",
+      supplier_id: line.supplier_id || null,
+      customer_id: line.customer_id || null,
+      employee_id: line.employee_id || null,
+    })));
+  }, [editingEntry, lookupsLoaded]);
 
   const updateForm = (event) => {
     setForm((current) => ({
@@ -161,44 +220,78 @@ const Journal = () => {
     setMessage("");
 
     try {
-      const response = await fetch(getApiUrl("/api/journal"), {
-        method: "POST",
+      const mappedLines = lines.map(({ accountSelection, ...line }) => {
+        const [selectionType = "", ...selectionParts] = accountSelection.split(":");
+        const selectionValue = selectionParts.join(":");
+        if (selectionType === "ledger") {
+          return {
+            ...line,
+            account: selectionValue,
+            supplier_id: null,
+            customer_id: null,
+            employee_id: null,
+          };
+        }
+        const party = parties[`${selectionType}s`]?.find(
+          (item) => String(item.id) === selectionValue,
+        );
+        const partyName =
+          party?.name ||
+          party?.users?.name ||
+          [party?.first_name, party?.last_name].filter(Boolean).join(" ");
+        return {
+          ...line,
+          account: partyName
+            ? `${selectionType[0].toUpperCase()}${selectionType.slice(1)}: ${partyName}`
+            : "",
+          supplier_id: selectionType === "supplier" ? Number(selectionValue) : null,
+          customer_id: selectionType === "customer" ? Number(selectionValue) : null,
+          employee_id: selectionType === "employee" ? Number(selectionValue) : null,
+          partyType: selectionType,
+          partyId: selectionValue || null,
+        };
+      });
+      const requestLines = editingEntryId
+        ? mappedLines
+        : mappedLines.map((line) =>
+            Object.fromEntries(
+              Object.entries(line).filter(
+                ([key]) =>
+                  !["supplier_id", "customer_id", "employee_id"].includes(key),
+              ),
+            ),
+          );
+      const response = await fetch(
+        getApiUrl(
+          editingEntryId
+            ? `/api/journal?id=${encodeURIComponent(editingEntryId)}`
+            : "/api/journal",
+        ),
+        {
+        method: editingEntryId ? "PATCH" : "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
-          lines: lines.map(({ accountSelection, ...line }) => {
-            const [selectionType = "", ...selectionParts] = accountSelection.split(":");
-            const selectionValue = selectionParts.join(":");
-            if (selectionType === "ledger") {
-              return { ...line, account: selectionValue };
-            }
-            const party = parties[`${selectionType}s`]?.find(
-              (item) => String(item.id) === selectionValue,
-            );
-            const partyName =
-              party?.name ||
-              party?.users?.name ||
-              [party?.first_name, party?.last_name].filter(Boolean).join(" ");
-            return {
-              ...line,
-              account: partyName
-                ? `${selectionType[0].toUpperCase()}${selectionType.slice(1)}: ${partyName}`
-                : "",
-              partyType: selectionType,
-              partyId: selectionValue || null,
-            };
-          }),
+          lines: requestLines,
+          page: "Journal entries",
         }),
-      });
-      const result = await response.json();
+        },
+      );
+      const result = await readApiResponse(response);
       if (!response.ok) {
-        throw new Error(result.message || "Unable to save journal entry");
+        throw new Error(result.message || `Unable to ${editingEntryId ? "update" : "save"} journal entry`);
       }
 
-      setMessage(`Journal entry ${result.entryId} posted.`);
-      setLines([blankLine(), blankLine()]);
-      setForm((current) => ({ ...current, reference: "", description: "" }));
+      setMessage(
+        editingEntryId
+          ? `Journal entry ${editingEntryId} updated.`
+          : `Journal entry ${result.entryId} posted.`,
+      );
+      if (!editingEntryId) {
+        setLines([blankLine(), blankLine()]);
+        setForm((current) => ({ ...current, reference: "", description: "" }));
+      }
       await loadEntries();
     } catch (saveError) {
       setError(saveError.message);
@@ -212,7 +305,17 @@ const Journal = () => {
           <p className="text-sm font-semibold uppercase tracking-wider text-teal-600">
             Accounting
           </p>
-          <h1 className="mt-1 text-3xl font-bold text-slate-900">Journal</h1>
+          {location.state?.returnTo ? (
+            <Link
+              to={location.state.returnTo}
+              className="text-sm font-semibold text-teal-700 hover:underline"
+            >
+              ← Back to report
+            </Link>
+          ) : null}
+          <h1 className="mt-1 text-3xl font-bold text-slate-900">
+            {editingEntryId ? `Edit journal entry ${editingEntryId}` : "Journal"}
+          </h1>
           <p className="mt-2 text-sm text-slate-500">
             Enter balanced accounting records and review posted transactions.
           </p>
@@ -428,9 +531,12 @@ const Journal = () => {
             </span>
             <button
               className="rounded bg-teal-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
-              disabled={Math.abs(totals.debit - totals.credit) >= 0.005}
+              disabled={
+                Math.abs(totals.debit - totals.credit) >= 0.005 ||
+                Boolean(editingEntryId && (!editingEntry || !lookupsLoaded))
+              }
             >
-              Post entry
+              {editingEntryId ? "Update entry" : "Post entry"}
             </button>
           </div>
         </form>

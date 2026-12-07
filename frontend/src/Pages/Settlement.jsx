@@ -18,9 +18,13 @@ function Settlement({ settlementType }) {
   const title = isReceipt ? "Receive customer payment" : "Pay supplier";
   const navigate = useNavigate();
   const location = useLocation();
+  const editingEntryId = location.state?.entryId || null;
   const [parties, setParties] = useState([]);
   const [cashAccounts, setCashAccounts] = useState([]);
   const [transactions, setTransactions] = useState([]);
+  const [editingEntry, setEditingEntry] = useState(null);
+  const [journalLines, setJournalLines] = useState([]);
+  const [savedAllocations, setSavedAllocations] = useState([]);
   const [partyId, setPartyId] = useState(
     String(location.state?.[partyKey] || ""),
   );
@@ -66,6 +70,35 @@ function Settlement({ settlementType }) {
           ? current
           : String(activeAccounts[0]?.id || ""),
       );
+      if (editingEntryId) {
+        const entryResponse = await fetch(
+          getApiUrl(`/api/journal?id=${encodeURIComponent(editingEntryId)}`),
+          { credentials: "include" },
+        );
+        const entryResult = await readApiResponse(entryResponse);
+        if (!entryResponse.ok) {
+          throw new Error(entryResult.message || "Unable to load payment");
+        }
+        const entry = entryResult.entry;
+        const payment = entry.payment_records?.[0];
+        if (entry.source !== settlementType || !payment) {
+          throw new Error("This transaction cannot be edited on this page");
+        }
+        const saved = payment.payment_allocations || [];
+        setEditingEntry(entry);
+        setJournalLines(entry.journal_lines || []);
+        setSavedAllocations(saved);
+        setPartyId(String(isReceipt ? payment.customer_id : payment.supplier_id));
+        setCashBankAccountId(String(payment.cash_bank_account_id || ""));
+        setSettlementDate(payment.payment_date || entry.entry_date || today());
+        setPaymentType(payment.payment_type || "bank_transfer");
+        setReference(entry.reference || payment.payment_number || "");
+        setMemo(payment.memo || "");
+        setAllocations(Object.fromEntries(saved.map((allocation) => [
+          String(allocation.customer_invoice_id || allocation.supplier_bill_id),
+          String(allocation.amount || ""),
+        ])));
+      }
     };
 
     loadLookups()
@@ -78,7 +111,7 @@ function Settlement({ settlementType }) {
     return () => {
       active = false;
     };
-  }, [isReceipt, partyEndpoint, partyLabel]);
+  }, [editingEntryId, isReceipt, partyEndpoint, partyLabel, settlementType]);
 
   const cashAccount = cashAccounts.find(
     (account) => String(account.id) === String(cashBankAccountId),
@@ -89,7 +122,7 @@ function Settlement({ settlementType }) {
     let active = true;
     if (!partyId || !cashBankAccountId) {
       setTransactions([]);
-      setAllocations({});
+      if (!editingEntry) setAllocations({});
       return () => {
         active = false;
       };
@@ -98,7 +131,7 @@ function Settlement({ settlementType }) {
     const loadPendingTransactions = async () => {
       setPendingLoading(true);
       setError("");
-      setAllocations({});
+      if (!editingEntry) setAllocations({});
       const query = new URLSearchParams({
         type: settlementType,
         partyId,
@@ -112,7 +145,43 @@ function Settlement({ settlementType }) {
       if (!response.ok) {
         throw new Error(result.message || "Unable to load outstanding transactions");
       }
-      if (active) setTransactions(result.transactions || []);
+      if (active) {
+        const saved = savedAllocations.map((allocation) => {
+          const documentId = String(
+            allocation.customer_invoice_id || allocation.supplier_bill_id,
+          );
+          const document = isReceipt
+            ? allocation.customer_invoice
+            : allocation.supplier_bill;
+          return {
+            id: documentId,
+            invoice_number: document?.invoice_number,
+            reference: document?.reference,
+            open_balance: Number(allocation.amount || 0),
+            bill_date: document?.bill_date,
+            due_date: document?.due_date,
+            savedAmount: Number(allocation.amount || 0),
+          };
+        });
+        const combined = (result.transactions || []).map((transaction) => {
+          const existing = saved.find(
+            (allocation) => String(allocation.id) === String(transaction.id),
+          );
+          return existing
+            ? {
+                ...transaction,
+                open_balance:
+                  Number(transaction.open_balance || 0) + existing.savedAmount,
+              }
+            : transaction;
+        });
+        saved.forEach((allocation) => {
+          if (!combined.some((transaction) => String(transaction.id) === allocation.id)) {
+            combined.push(allocation);
+          }
+        });
+        setTransactions(combined);
+      }
     };
 
     loadPendingTransactions()
@@ -125,7 +194,15 @@ function Settlement({ settlementType }) {
     return () => {
       active = false;
     };
-  }, [cashBankAccountId, currency, partyId, settlementType]);
+  }, [
+    cashBankAccountId,
+    currency,
+    editingEntry,
+    isReceipt,
+    partyId,
+    savedAllocations,
+    settlementType,
+  ]);
 
   const total = useMemo(
     () =>
@@ -203,23 +280,41 @@ function Settlement({ settlementType }) {
     try {
       const response = await fetch(
         getApiUrl(
-          isReceipt
-            ? "/api/settlements-receipts"
-            : "/api/settlements-supplier-payments",
+          editingEntry
+            ? `/api/journal?id=${encodeURIComponent(editingEntry.id)}`
+            : isReceipt
+              ? "/api/settlements-receipts"
+              : "/api/settlements-supplier-payments",
         ),
         {
-          method: "POST",
+          method: editingEntry ? "PATCH" : "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            partyId: Number(partyId),
-            cashBankAccountId: Number(cashBankAccountId),
-            settlementDate,
-            paymentType,
-            reference,
-            memo,
-            allocations: selectedAllocations,
-          }),
+          body: JSON.stringify(
+            editingEntry
+              ? {
+                  entryDate: settlementDate,
+                  reference,
+                  description: editingEntry.description,
+                  lines: journalLines,
+                  payment: {
+                    paymentType,
+                    payee: editingEntry.payment_records?.[0]?.payee || "",
+                    memo,
+                  },
+                  allocations: selectedAllocations,
+                  page: title,
+                }
+              : {
+                  partyId: Number(partyId),
+                  cashBankAccountId: Number(cashBankAccountId),
+                  settlementDate,
+                  paymentType,
+                  reference,
+                  memo,
+                  allocations: selectedAllocations,
+                },
+          ),
         },
       );
       const result = await readApiResponse(response);
@@ -227,11 +322,56 @@ function Settlement({ settlementType }) {
         throw new Error(result.message || "Unable to save settlement");
       }
       setNotice(
-        `${isReceipt ? "Receipt" : "Payment"} recorded: ${formatMoney(
-          result.settlement?.amount,
-          result.settlement?.currency || currency,
-        )}.`,
+        editingEntry
+          ? `${isReceipt ? "Receipt" : "Payment"} updated.`
+          : `${isReceipt ? "Receipt" : "Payment"} recorded: ${formatMoney(
+              result.settlement?.amount,
+              result.settlement?.currency || currency,
+            )}.`,
       );
+      if (editingEntry) {
+        const updatedAllocations = selectedAllocations.map((allocation) => {
+          const documentId = String(allocation.documentId);
+          const transaction = transactionById.get(documentId);
+          const existing = savedAllocations.find(
+            (item) =>
+              String(item.customer_invoice_id || item.supplier_bill_id) === documentId,
+          );
+          return {
+            ...existing,
+            amount: allocation.amount,
+            customer_invoice_id: isReceipt ? allocation.documentId : null,
+            supplier_bill_id: isReceipt ? null : allocation.documentId,
+            customer_invoice: isReceipt
+              ? existing?.customer_invoice || {
+                  id: allocation.documentId,
+                  invoice_number: transaction?.invoice_number,
+                  currency,
+                }
+              : undefined,
+            supplier_bill: isReceipt
+              ? undefined
+              : existing?.supplier_bill || {
+                  id: allocation.documentId,
+                  reference: transaction?.reference,
+                  currency,
+                  document_type: transaction?.document_type,
+                  bill_date: transaction?.bill_date,
+                  due_date: transaction?.due_date,
+                },
+          };
+        });
+        setSavedAllocations(updatedAllocations);
+        setAllocations(
+          Object.fromEntries(
+            updatedAllocations.map((allocation) => [
+              String(allocation.customer_invoice_id || allocation.supplier_bill_id),
+              String(allocation.amount),
+            ]),
+          ),
+        );
+        return;
+      }
       setAllocations({});
       setReference("");
       setMemo("");
@@ -264,13 +404,19 @@ function Settlement({ settlementType }) {
             <p className="text-sm font-semibold uppercase tracking-wide text-teal-700">
               {isReceipt ? "Customers" : "Suppliers"}
             </p>
-            <h1 className="mt-1 text-2xl font-bold">{title}</h1>
+            <h1 className="mt-1 text-2xl font-bold">
+              {editingEntry ? `Edit ${isReceipt ? "customer receipt" : "supplier payment"}` : title}
+            </h1>
           </div>
           <Link
-            to={isReceipt ? "/customersCenter" : "/suppliersCenter"}
+            to={
+              editingEntry
+                ? location.state?.returnTo || (isReceipt ? "/customersCenter" : "/suppliersCenter")
+                : isReceipt ? "/customersCenter" : "/suppliersCenter"
+            }
             className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 no-underline hover:bg-slate-50"
           >
-            Back to {isReceipt ? "customers" : "suppliers"}
+            {editingEntry ? "Back to report" : `Back to ${isReceipt ? "customers" : "suppliers"}`}
           </Link>
         </header>
 
@@ -293,7 +439,7 @@ function Settlement({ settlementType }) {
                 required
                 value={partyId}
                 onChange={(event) => setParty(event.target.value)}
-                disabled={lookupLoading}
+                disabled={lookupLoading || Boolean(editingEntry)}
                 className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2"
               >
                 <option value="">
@@ -312,7 +458,7 @@ function Settlement({ settlementType }) {
                 required
                 value={cashBankAccountId}
                 onChange={(event) => setCashBankAccountId(event.target.value)}
-                disabled={lookupLoading}
+                disabled={lookupLoading || Boolean(editingEntry)}
                 className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2"
               >
                 <option value="">Select cash or bank account</option>
@@ -460,7 +606,13 @@ function Settlement({ settlementType }) {
           <footer className="flex flex-wrap justify-end gap-3 border-t border-slate-200 pt-4">
             <button
               type="button"
-              onClick={() => navigate(isReceipt ? "/customersCenter" : "/suppliersCenter")}
+              onClick={() =>
+                navigate(
+                  editingEntry
+                    ? location.state?.returnTo || (isReceipt ? "/customersCenter" : "/suppliersCenter")
+                    : isReceipt ? "/customersCenter" : "/suppliersCenter",
+                )
+              }
               className="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50"
             >
               Cancel
@@ -470,7 +622,13 @@ function Settlement({ settlementType }) {
               disabled={saving || lookupLoading || pendingLoading || total <= 0}
               className="rounded-md bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {saving ? "Saving..." : isReceipt ? "Record receipt" : "Record payment"}
+              {saving
+                ? editingEntry ? "Updating..." : "Saving..."
+                : editingEntry
+                  ? `Update ${isReceipt ? "receipt" : "payment"}`
+                  : isReceipt
+                    ? "Record receipt"
+                    : "Record payment"}
             </button>
           </footer>
         </form>

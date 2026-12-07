@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import "../App.css";
 import { getApiUrl, readApiResponse } from "../context/auth";
 
@@ -65,6 +65,10 @@ const numberWords = (amount) => {
 };
 
 function WriteCheque() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const editingEntryId = location.state?.entryId || null;
+  const [editingEntryLoading, setEditingEntryLoading] = useState(Boolean(editingEntryId));
   const [transaction, setTransaction] = useState({
     type: "cheque",
     bank: "",
@@ -90,6 +94,7 @@ function WriteCheque() {
   const [paymentHistory, setPaymentHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
+  const [editingEntry, setEditingEntry] = useState(null);
   const [status, setStatus] = useState("");
   const amount = useMemo(
     () => splits.reduce((sum, split) => sum + Number(split.amount || 0), 0),
@@ -98,7 +103,9 @@ function WriteCheque() {
   const selectedBankAccount = cashBankAccounts.find(
     (account) => String(account.id) === transaction.bank,
   );
-  const linkedLedgerAccount = selectedBankAccount?.ledger_accounts;
+  const linkedLedgerAccount = Array.isArray(selectedBankAccount?.ledger_accounts)
+    ? selectedBankAccount.ledger_accounts[0]
+    : selectedBankAccount?.ledger_accounts;
   const endingBalance = Number(selectedBankAccount?.balance || 0) - amount;
 
   useEffect(() => {
@@ -119,7 +126,7 @@ function WriteCheque() {
       ),
     ])
       .then(
-        ([accountResult, cashBankResult, supplierResult, employeeResult]) => {
+        async ([accountResult, cashBankResult, supplierResult, employeeResult]) => {
           if (accountResult.accounts) {
             setAccounts(accountResult.accounts);
           }
@@ -133,12 +140,72 @@ function WriteCheque() {
           }
           if (supplierResult.suppliers) setSuppliers(supplierResult.suppliers);
           if (employeeResult.employees) setEmployees(employeeResult.employees);
+          if (editingEntryId) {
+            const response = await fetch(
+              getApiUrl(`/api/journal?id=${encodeURIComponent(editingEntryId)}`),
+              { credentials: "include" },
+            );
+            const result = await readApiResult(response, "Unable to load payment");
+            const entry = result.entry;
+            const payment = entry.payment_records?.[0];
+            if (
+              !payment ||
+              !["cheque", "cash", "bank_transfer"].includes(entry.source) ||
+              payment.settlement_type
+            ) {
+              throw new Error("This transaction cannot be edited on this page");
+            }
+            const bankAccount = (cashBankResult.accounts || []).find(
+              (item) => String(item.id) === String(payment.cash_bank_account_id),
+            );
+            const linkedLedger = Array.isArray(bankAccount?.ledger_accounts)
+              ? bankAccount.ledger_accounts[0]
+              : bankAccount?.ledger_accounts;
+            const bankAccountName = payment.bank_account ||
+              (linkedLedger ? `${linkedLedger.code} - ${linkedLedger.name}` : "");
+            const supplierId = payment.supplier_id ||
+              entry.journal_lines?.find((line) => line.supplier_id)?.supplier_id;
+            const employeeId = entry.journal_lines?.find((line) => line.employee_id)?.employee_id;
+            setEditingEntry(entry);
+            setTransaction((current) => ({
+              ...current,
+              type: entry.source,
+              bank: String(payment.cash_bank_account_id || bankAccount?.id || ""),
+              currency: bankAccount?.currency || current.currency,
+              number: payment.payment_number || entry.reference || "",
+              date: payment.payment_date || entry.entry_date || today,
+              payee: payment.payee || "",
+              supplierId: supplierId || null,
+              memo: payment.memo || "",
+            }));
+            setSelectedPayee(
+              supplierId
+                ? `supplier:${supplierId}`
+                : employeeId
+                  ? `employee:${employeeId}`
+                  : "",
+            );
+            setSplits(
+              (entry.journal_lines || [])
+                .filter((line) => line.account !== bankAccountName)
+                .map((line) => ({
+                  account: line.account || "",
+                  amount: String(line.debit || line.credit || ""),
+                  memo: line.memo || "",
+                  supplier_id: line.supplier_id || null,
+                  customer_id: line.customer_id || null,
+                  employee_id: line.employee_id || null,
+                })),
+            );
+            setEditingEntryLoading(false);
+          }
         },
       )
-      .catch((loadError) =>
-        notify(loadError.message || "Unable to load accounting lists"),
-      );
-  }, []);
+      .catch((loadError) => {
+        setEditingEntryLoading(false);
+        notify(loadError.message || "Unable to load accounting lists");
+      });
+  }, [editingEntryId]);
 
   useEffect(() => {
     if (!transaction.payee) {
@@ -228,32 +295,81 @@ function WriteCheque() {
       return;
     }
     try {
-      const response = await fetch(getApiUrl("/api/payments"), {
-        method: "POST",
+      const requestBody = editingEntry
+        ? {
+            entryDate: transaction.date,
+            reference: transaction.number,
+            description: editingEntry.description,
+            lines: [
+              ...splits
+                .filter((split) => split.amount)
+                .map((split) => ({
+                  account: split.account,
+                  debit: Number(split.amount),
+                  credit: 0,
+                  memo: split.memo,
+                  supplier_id: split.supplier_id || null,
+                  customer_id: split.customer_id || null,
+                  employee_id: split.employee_id || null,
+                })),
+              {
+                account: linkedLedgerAccount
+                  ? `${linkedLedgerAccount.code} - ${linkedLedgerAccount.name}`
+                  : "",
+                debit: 0,
+                credit: amount,
+                memo: "",
+              },
+            ],
+            payment: {
+              paymentType: transaction.type,
+              payee: transaction.payee,
+              memo: transaction.memo,
+            },
+            allocations: [],
+            page: "Write cheque",
+          }
+        : {
+            paymentType: transaction.type,
+            paymentNumber: transaction.number,
+            paymentDate: transaction.date,
+            payee: transaction.payee,
+            supplierId: transaction.supplierId,
+            cashBankAccountId: Number(transaction.bank),
+            bankAccount: linkedLedgerAccount
+              ? `${linkedLedgerAccount.code} - ${linkedLedgerAccount.name}`
+              : "",
+            amount,
+            memo: transaction.memo,
+            lines: splits
+              .filter((split) => split.amount)
+              .map((split) => ({
+                account: split.account,
+                amount: split.amount,
+                memo: split.memo,
+              })),
+          };
+      const response = await fetch(
+        getApiUrl(
+          editingEntry
+            ? `/api/journal?id=${encodeURIComponent(editingEntry.id)}`
+            : "/api/payments",
+        ),
+        {
+        method: editingEntry ? "PATCH" : "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          paymentType: transaction.type,
-          paymentNumber: transaction.number,
-          paymentDate: transaction.date,
-          payee: transaction.payee,
-          supplierId: transaction.supplierId,
-          cashBankAccountId: Number(transaction.bank),
-          bankAccount: linkedLedgerAccount
-            ? `${linkedLedgerAccount.code} - ${linkedLedgerAccount.name}`
-            : "",
-          amount,
-          memo: transaction.memo,
-          lines: splits
-            .filter((split) => split.amount)
-            .map((split) => ({
-              account: split.account,
-              amount: split.amount,
-              memo: split.memo,
-            })),
-        }),
-      });
+        body: JSON.stringify(requestBody),
+        },
+      );
       const result = await readApiResult(response, "Unable to save payment");
+      if (editingEntry) {
+        notify(`Payment ${editingEntry.id} updated`);
+        if (next && location.state?.returnTo) {
+          navigate(location.state.returnTo);
+        }
+        return;
+      }
       setHistoryRefresh((current) => current + 1);
       const accountResponse = await fetch(getApiUrl("/api/ledger/accounts"), {
         credentials: "include",
@@ -290,9 +406,9 @@ function WriteCheque() {
           <button onClick={() => notify("Ready to find a transaction")}>
             Find
           </button>
-          <button onClick={clearTransaction}>New</button>
-          <button onClick={() => save()}>Save</button>
-          <button onClick={clearTransaction}>Delete</button>
+          <button onClick={clearTransaction} disabled={Boolean(editingEntryId)}>New</button>
+          <button onClick={() => save()} disabled={editingEntryLoading || Boolean(editingEntryId && !editingEntry)}>{editingEntryId ? "Update" : "Save"}</button>
+          <button onClick={clearTransaction} disabled={Boolean(editingEntryId)}>Delete</button>
           <button onClick={() => notify("Transaction memorized")}>
             Memorise
           </button>
@@ -326,6 +442,16 @@ function WriteCheque() {
           />{" "}
           Cash
         </label>
+        <label>
+          <input
+            type="radio"
+            name="transactionType"
+            value="bank_transfer"
+            checked={transaction.type === "bank_transfer"}
+            onChange={updateTransaction}
+          />{" "}
+          Bank transfer
+        </label>
         <label className="cheque-later">
           <input
             name="printLater"
@@ -343,6 +469,7 @@ function WriteCheque() {
             name="bank"
             value={transaction.bank}
             onChange={updateTransaction}
+            disabled={editingEntryLoading || Boolean(editingEntry)}
             required
           >
             <option value="">Select cash or bank account</option>
@@ -362,7 +489,9 @@ function WriteCheque() {
         <section className="cheque-sheet">
           <div className="cheque-paper">
             <div className="cheque-paper-title">
-              <Link to="/dashboard">Back to dashboard</Link>
+              <Link to={location.state?.returnTo || "/dashboard"}>
+                {editingEntry ? "Back to report" : "Back to dashboard"}
+              </Link>
               <h1>
                 {transaction.type === "cheque"
                   ? "Write Cheque"
@@ -398,6 +527,7 @@ function WriteCheque() {
                 name="payee"
                 value={selectedPayee}
                 onChange={updatePayee}
+                disabled={editingEntryLoading || Boolean(editingEntry)}
               >
                 <option value="">Select supplier or employee</option>
                 <optgroup label="Suppliers">
@@ -542,11 +672,15 @@ function WriteCheque() {
               <input defaultValue="1" aria-label="Exchange rate" /> GHC
             </span>
             <div>
-              <button onClick={() => save()}>Save &amp; Close</button>
-              <button className="cheque-primary" onClick={() => save(true)}>
-                Save &amp; New
+              <button onClick={() => save(true)} disabled={editingEntryLoading || Boolean(editingEntryId && !editingEntry)}>
+                {editingEntry ? "Update & Close" : "Save & Close"}
               </button>
-              <button onClick={clearTransaction}>Clear</button>
+              {!editingEntry ? (
+                <button className="cheque-primary" onClick={() => save(true)}>
+                  Save &amp; New
+                </button>
+              ) : null}
+              <button onClick={clearTransaction} disabled={Boolean(editingEntryId)}>Clear</button>
             </div>
           </div>
         </section>
