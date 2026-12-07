@@ -28,12 +28,17 @@
 }
 .app-shell .chart-ledger-modal,
 .app-shell .customize-report-modal,
-.app-shell .customize-report-help-modal {
+.app-shell .customize-report-help-modal,
+.app-shell .financial-report-ledger-modal,
+.app-shell .quick-report-entry-modal,
+.app-shell .quick-report-find-modal {
   left: var(--opened-documents-sidebar-width);
 }
 .app-shell .chart-ledger-modal-content,
 .app-shell .customize-report-modal-content,
-.app-shell .customize-report-help-dialog {
+.app-shell .customize-report-help-dialog,
+.app-shell .financial-report-ledger-dialog,
+.app-shell .quick-report-entry-dialog {
   max-height: calc(100vh - 2rem);
 }
 .global-open-documents-sidebar .open-documents {
@@ -1128,12 +1133,17 @@ button {
   }
   .app-shell .chart-ledger-modal,
   .app-shell .customize-report-modal,
-  .app-shell .customize-report-help-modal {
+  .app-shell .customize-report-help-modal,
+  .app-shell .financial-report-ledger-modal,
+  .app-shell .quick-report-entry-modal,
+  .app-shell .quick-report-find-modal {
     top: var(--opened-documents-sidebar-height);
   }
   .app-shell .chart-ledger-modal-content,
   .app-shell .customize-report-modal-content,
-  .app-shell .customize-report-help-dialog {
+  .app-shell .customize-report-help-dialog,
+  .app-shell .financial-report-ledger-dialog,
+  .app-shell .quick-report-entry-dialog {
     max-height: calc(100vh - var(--opened-documents-sidebar-height) - 1rem);
   }
   .dashboard {

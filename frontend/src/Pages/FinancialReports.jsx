@@ -236,7 +236,7 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
           </section>
           {detailAccount ? (
             <div
-              className="fixed inset-0 z-20 flex items-center justify-center bg-slate-900/40 p-4"
+              className="financial-report-ledger-modal fixed inset-0 z-20 flex items-center justify-center bg-slate-900/40 p-4"
               role="presentation"
               onClick={() => {
                 setDetail(null);
@@ -244,7 +244,7 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
               }}
             >
               <section
-                className="max-h-[80vh] w-full max-w-4xl overflow-auto rounded-xl bg-white p-6 shadow-xl"
+                className="financial-report-ledger-dialog max-h-[80vh] w-full max-w-4xl overflow-auto rounded-xl bg-white p-6 shadow-xl"
                 role="dialog"
                 aria-modal="true"
                 onClick={(event) => event.stopPropagation()}

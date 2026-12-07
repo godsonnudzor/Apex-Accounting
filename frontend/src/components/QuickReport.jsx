@@ -1026,7 +1026,7 @@ const QuickReport = ({
       ) : null}
       {openedEntry || entryLoading || entryError ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 print:hidden"
+          className="quick-report-entry-modal fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 print:hidden"
           role="presentation"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget && !entryBusy) {
@@ -1036,7 +1036,7 @@ const QuickReport = ({
           }}
         >
           <section
-            className="max-h-[90vh] w-full max-w-5xl overflow-auto rounded-lg bg-white p-5 shadow-2xl"
+            className="quick-report-entry-dialog max-h-[90vh] w-full max-w-5xl overflow-auto rounded-lg bg-white p-5 shadow-2xl"
             role="dialog"
             aria-modal="true"
             aria-labelledby="quick-report-entry-title"
@@ -1259,7 +1259,7 @@ const QuickReport = ({
                     ) : null}
                     {findDialogOpen ? (
                       <div
-                        className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-3 print:hidden"
+                        className="quick-report-find-modal fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-3 print:hidden"
                         role="presentation"
                         onMouseDown={(event) => {
                           if (event.target === event.currentTarget) closeFindDialog();
