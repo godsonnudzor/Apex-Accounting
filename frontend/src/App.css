@@ -1,7 +1,34 @@
 #root {
   min-height: 100vh;
 }
-
+.app-shell {
+  display: flex;
+  min-height: 100vh;
+}
+.app-shell-content {
+  flex: 1;
+  min-width: 0;
+}
+.global-open-documents-sidebar {
+  --ink: #172b3a;
+  --muted: #82909a;
+  --line: #e5ebed;
+  --panel: #fff;
+  position: sticky;
+  z-index: 50;
+  top: 0;
+  flex: 0 0 238px;
+  height: 100vh;
+  padding: 22px 15px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+.global-open-documents-sidebar .open-documents {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
 .bill-app { min-height: 100vh; color: #25323a; background: #eef0ef; font-family: "Segoe UI", Arial, sans-serif; font-size: 12px; }
 .bill-toolbar { min-height: 78px; padding: 0 14px; background: #f4f4f2; border-bottom: 1px solid #c9cdcc; box-shadow: 0 1px 4px #0002; }
 .bill-tabs { height: 27px; display: flex; align-items: end; gap: 2px; }
@@ -1065,6 +1092,20 @@ button {
   }
 }
 @media (max-width: 760px) {
+  .app-shell {
+    display: block;
+  }
+  .global-open-documents-sidebar {
+    width: 100%;
+    height: auto;
+    max-height: 180px;
+    padding: 12px 15px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .global-open-documents-sidebar .open-documents ul {
+    max-height: 105px;
+  }
   .dashboard {
     display: block;
   }

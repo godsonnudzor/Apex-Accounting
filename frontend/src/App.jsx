@@ -4,6 +4,11 @@ import {
   RouterProvider,
 } from "react-router-dom";
 import { useEffect, useState } from "react";
+import {
+  readOpenedDocuments,
+  registerOpenedDocument,
+  removeOpenedDocument,
+} from "./lib/openDocuments";
 import Login from "./Pages/Login";
 import SignUp from "./Pages/Signup";
 import Deshboard from "./Pages/Deshboard";
@@ -41,7 +46,6 @@ import TaxDataTable from "./components/TaxDataTable";
 import { useLoaderData } from "react-router-dom";
 import GroupAccount from "./Pages/GroupAccount";
 import AuditTrail from "./Pages/AuditTrail";
-import { registerOpenedDocument } from "./lib/openDocuments";
 
 function AdminRoute({ children }) {
   const { user, loading } = useAuth();
@@ -439,9 +443,19 @@ const router = createBrowserRouter([
 
 function OpenDocumentTracker() {
   const { user } = useAuth();
+  const [openedDocuments, setOpenedDocuments] = useState(() =>
+    readOpenedDocuments(user?.id),
+  );
+  const [currentLocation, setCurrentLocation] = useState(() => {
+    const { pathname, search } = router.state.location;
+    return `${pathname}${search}`;
+  });
 
   useEffect(() => {
-    if (!user?.id) return undefined;
+    if (!user?.id) {
+      setOpenedDocuments([]);
+      return undefined;
+    }
 
     let lastRegisteredLocation = "";
     const trackLocation = (state) => {
@@ -453,20 +467,81 @@ function OpenDocumentTracker() {
 
       lastRegisteredLocation = locationKey;
       registerOpenedDocument(user.id, pathname, search);
+      setOpenedDocuments(readOpenedDocuments(user.id));
+      setCurrentLocation(locationKey);
     };
 
     trackLocation(router.state);
     return router.subscribe(trackLocation);
   }, [user?.id]);
 
-  return null;
+  const currentPath = currentLocation.split("?")[0];
+  if (
+    !user ||
+    currentPath === "/" ||
+    currentPath === "/signup" ||
+    ["/dashboard", "/EmployeeDashboard", "/employee-center"].includes(currentPath)
+  ) {
+    return null;
+  }
+
+  return (
+    <aside className="global-open-documents-sidebar">
+      <section className="open-documents" aria-label="Opened documents">
+        <div className="open-documents-heading">
+          <h2>Opened documents</h2>
+          {openedDocuments.length > 0 && <span>{openedDocuments.length}</span>}
+        </div>
+        {openedDocuments.length ? (
+          <ul>
+            {openedDocuments.map((document) => (
+              <li
+                className={currentLocation === document.href ? "current" : ""}
+                key={document.href}
+              >
+                <a
+                  href={document.href}
+                  title={document.title}
+                  aria-current={currentLocation === document.href ? "page" : undefined}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    router.navigate(document.href);
+                  }}
+                >
+                  <span aria-hidden="true">▤</span>
+                  <span>{document.title}</span>
+                </a>
+                <button
+                  type="button"
+                  aria-label={`Close ${document.title}`}
+                  title={`Close ${document.title}`}
+                  onClick={() => {
+                    removeOpenedDocument(user.id, document.href);
+                    setOpenedDocuments(readOpenedDocuments(user.id));
+                  }}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="open-documents-empty">Pages you visit will appear here.</p>
+        )}
+      </section>
+    </aside>
+  );
 }
 
 function App() {
   return (
     <AuthProvider>
-      <OpenDocumentTracker />
-      <RouterProvider router={router} />
+      <div className="app-shell">
+        <OpenDocumentTracker />
+        <div className="app-shell-content">
+          <RouterProvider router={router} />
+        </div>
+      </div>
     </AuthProvider>
   );
 }
