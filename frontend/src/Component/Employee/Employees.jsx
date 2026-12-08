@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { getApiUrl } from "../../context/auth";
+import { getApiUrl, useAuth } from "../../context/auth";
 
 const Employees = () => {
+  const { hasPermission } = useAuth();
   const [employees, setEmployees] = useState([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -60,6 +61,9 @@ const Employees = () => {
             className="w-full rounded border border-slate-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-teal-500 sm:w-80"
           />
           <Link to="/employees/add" className="rounded bg-teal-500 px-4 py-2 text-center text-white hover:bg-teal-600">Add employee</Link>
+          {hasPermission("salaries") && (
+            <Link to="/employees/payroll" className="rounded border border-teal-600 px-4 py-2 text-center font-medium text-teal-700 hover:bg-teal-50">Monthly payroll</Link>
+          )}
         </div>
       </div>
 
@@ -72,19 +76,25 @@ const Employees = () => {
             <th className="border-b border-slate-200 px-4 py-3">Name</th>
             <th className="border-b border-slate-200 px-4 py-3">Email</th>
             <th className="border-b border-slate-200 px-4 py-3">Account</th>
+            <th className="border-b border-slate-200 px-4 py-3">Status</th>
             <th className="border-b border-slate-200 px-4 py-3 text-right">Actions</th>
           </tr>
         </thead>
 
         <tbody>
           {loading ? (
-            <tr><td colSpan="4" className="px-4 py-8 text-center text-slate-500">Loading employees...</td></tr>
+            <tr><td colSpan="5" className="px-4 py-8 text-center text-slate-500">Loading employees...</td></tr>
           ) : filteredEmployees.length ? (
             filteredEmployees.map((employee) => (
               <tr key={employee.id} className="hover:bg-slate-50">
                 <td className="border-b border-slate-100 px-4 py-4 font-semibold text-slate-900">{employee.name || "Unnamed employee"}</td>
                 <td className="border-b border-slate-100 px-4 py-4 text-slate-600">{employee.email}</td>
                 <td className="border-b border-slate-100 px-4 py-4 capitalize text-slate-600">{employee.account_type === "payroll_only" ? "Payroll only" : "Software user"}</td>
+                <td className="border-b border-slate-100 px-4 py-4">
+                  <span className={employee.is_active ? "font-medium text-emerald-700" : "font-medium text-slate-500"}>
+                    {employee.is_active ? "Active" : "Inactive"}
+                  </span>
+                </td>
                 <td className="border-b border-slate-100 px-4 py-4 text-right">
                   <Link
                     to={`/employees/${employee.id}`}
@@ -97,7 +107,7 @@ const Employees = () => {
             ))
           ) : (
             <tr>
-              <td colSpan="4" className="px-4 py-8 text-center text-slate-500">No employees found.</td>
+              <td colSpan="5" className="px-4 py-8 text-center text-slate-500">No employees found.</td>
             </tr>
           )}
         </tbody>

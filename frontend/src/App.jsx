@@ -31,6 +31,7 @@ import PayrollDashboard from "./Pages/PayrollDashboard";
 import Department from "./Component/Department/Department";
 import Employees from "./Component/Employee/Employees";
 import EmployeeAdd from "./Component/Employee/Add";
+import EmployeePayrollRegister from "./Pages/EmployeePayrollRegister";
 import Salary from "./Pages/Salary";
 import PayrollLiabilities from "./Pages/PayrollLiabilities";
 import ChartOfAccounts from "./Pages/ChartOfAccounts";
@@ -383,6 +384,14 @@ const router = createBrowserRouter([
     element: (
       <PermissionRoute permission="employeeManagement">
         <Employees />
+      </PermissionRoute>
+    ),
+  },
+  {
+    path: "/employees/payroll",
+    element: (
+      <PermissionRoute permission="salaries">
+        <EmployeePayrollRegister />
       </PermissionRoute>
     ),
   },

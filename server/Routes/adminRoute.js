@@ -351,7 +351,7 @@ router.get("/api/employees", async (req, res) => {
     const { data: employeeRows, error: employeeError } = await supabase
       .from("employees")
       .select(
-        "id, user_id, first_name, last_name, date_of_birth, sex, qualification, tin_no, ssni_no, position, department_id, basic_pay, allowance, bank_name, account_name, profile_image, users(id, name, email, role), departments(name)",
+        "id, user_id, first_name, last_name, date_of_birth, sex, qualification, tin_no, ssni_no, position, department_id, basic_pay, allowance, bank_name, account_name, profile_image, is_active, users(id, name, email, role), departments(name)",
       )
       .order("first_name", { ascending: true });
 
@@ -381,6 +381,7 @@ router.get("/api/employees", async (req, res) => {
       bank_name: employee.bank_name,
       account_name: employee.account_name,
       profile_image: employee.profile_image,
+      is_active: employee.is_active !== false,
     }));
 
     return res.json({ employees });
@@ -691,6 +692,7 @@ router.post("/api/employees", async (req, res) => {
         bank_name: req.body?.bankName?.trim() || null,
         account_name: req.body?.accountName?.trim() || null,
         profile_image: req.body?.profileImage || null,
+        is_active: req.body?.isActive !== false,
       })
       .select()
       .single();
@@ -784,6 +786,76 @@ router.get("/api/payroll/liabilities", async (req, res) => {
       .json({
         message: error?.message || "Unable to load payroll liabilities",
       });
+  }
+});
+
+router.get("/api/payroll/register", async (req, res) => {
+  try {
+    const currentUser = authenticate(req);
+    if (!currentUser)
+      return res.status(401).json({ message: "Authentication required" });
+    if (String(currentUser.role).toLowerCase() !== "admin") {
+      const { data: permissions, error: permissionError } = await supabase
+        .from("employee_permissions")
+        .select("salaries")
+        .eq("user_id", currentUser.id)
+        .maybeSingle();
+      if (permissionError) throw permissionError;
+      if (permissions?.salaries !== true)
+        return res.status(403).json({ message: "Salary permission required" });
+    }
+
+    const period = String(req.query.month || "");
+    const monthMatch = period.match(/^(\d{4})-(\d{2})$/);
+    if (!monthMatch || Number(monthMatch[2]) < 1 || Number(monthMatch[2]) > 12) {
+      return res.status(400).json({ message: "A valid payroll month is required" });
+    }
+
+    const year = Number(monthMatch[1]);
+    const month = Number(monthMatch[2]);
+    const periodStart = `${period}-01`;
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const periodEnd = `${period}-${String(lastDay).padStart(2, "0")}`;
+    const { data: runs, error } = await supabase
+      .from("payroll_runs")
+      .select(
+        "id, period_start, period_end, status, currency, created_at, payroll_entries(employee_id, gross_pay, ssnit_employee, paye, net_pay, employees!inner(first_name, last_name, is_active, users(name, email)))",
+      )
+      .in("status", ["processed", "paid"])
+      .gte("period_start", periodStart)
+      .lte("period_start", periodEnd)
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+
+    const payrollRuns = (runs || []).map((run) => ({
+      id: run.id,
+      period_start: run.period_start,
+      period_end: run.period_end,
+      status: run.status,
+      currency: run.currency,
+      created_at: run.created_at,
+      entries: (run.payroll_entries || [])
+        .filter((entry) => entry.employees?.is_active === true)
+        .map((entry) => ({
+          employeeId: entry.employee_id,
+          name:
+            entry.employees.users?.name ||
+            `${entry.employees.first_name} ${entry.employees.last_name}`.trim(),
+          email: entry.employees.users?.email || null,
+          grossPay: Number(entry.gross_pay || 0),
+          ssnitDeduction: Number(entry.ssnit_employee || 0),
+          paye: Number(entry.paye || 0),
+          netPay: Number(entry.net_pay || 0),
+        }))
+        .sort((left, right) => left.name.localeCompare(right.name)),
+    }));
+
+    return res.json({ runs: payrollRuns });
+  } catch (error) {
+    console.error("Payroll register lookup error:", error);
+    return res
+      .status(500)
+      .json({ message: error?.message || "Unable to load payroll register" });
   }
 });
 
@@ -4421,6 +4493,7 @@ const updateEmployee = async (req, res) => {
         allowance,
         bank_name: req.body?.bankName?.trim() || null,
         account_name: req.body?.accountName?.trim() || null,
+        is_active: req.body?.isActive !== false,
         ...(req.body?.profileImage
           ? { profile_image: req.body.profileImage }
           : {}),

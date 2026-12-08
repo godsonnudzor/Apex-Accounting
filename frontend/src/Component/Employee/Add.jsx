@@ -18,6 +18,7 @@ const initialForm = {
   bankName: "",
   accountName: "",
   accountType: "software_user",
+  isActive: true,
   password: "",
   confirmPassword: "",
 };
@@ -88,6 +89,7 @@ const Add = () => {
           bankName: employee.bank_name || "",
           accountName: employee.account_name || "",
           accountType: employee.account_type || "payroll_only",
+          isActive: employee.is_active !== false,
         }));
         setExistingImage(employee.profile_image || "");
         if (/^(https?:\/\/|data:image\/)/i.test(employee.profile_image || "")) {
@@ -315,7 +317,21 @@ const Add = () => {
                     
                   </select>
                 </div>
-
+                <label className="flex items-center gap-2 self-end pb-3 text-sm font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    name="isActive"
+                    checked={form.isActive}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        isActive: event.target.checked,
+                      }))
+                    }
+                    className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                  />
+                  Active employee
+                </label>
               </div>
             </section>
 

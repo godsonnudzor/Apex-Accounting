@@ -68,9 +68,13 @@ const Salary = () => {
       .catch((loadError) => setError(loadError.message));
   }, []);
 
-  const entries = useMemo(
-    () => employees.map((employee) => calculateGhanaPayroll(employee)),
+  const activeEmployees = useMemo(
+    () => employees.filter((employee) => employee.is_active !== false),
     [employees],
+  );
+  const entries = useMemo(
+    () => activeEmployees.map((employee) => calculateGhanaPayroll(employee)),
+    [activeEmployees],
   );
   const totals = useMemo(() => calculatePayrollTotals(entries), [entries]);
   const activeColumns = PAYROLL_COLUMNS.filter(

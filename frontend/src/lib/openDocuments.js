@@ -31,6 +31,7 @@ const routeTitles = {
   "/department/add": "Add department",
   "/employees": "Employees",
   "/employees/add": "Add employee",
+  "/employees/payroll": "Monthly payroll register",
   "/leaveManagement": "Leave management",
   "/PayrollDashboard": "Payroll dashboard",
   "/tax-analyzer": "Tax analyzer",
