@@ -4520,7 +4520,7 @@ router.post("/api/departments", async (req, res) => {
 });
 // ...existing code...
 
-router.put("/api/departments/:id", async (req, res) => {
+router.put(["/api/departments/:id", "/api/departments"], async (req, res) => {
   try {
     const currentUser = authenticate(req);
 
@@ -4534,7 +4534,7 @@ router.put("/api/departments/:id", async (req, res) => {
         .json({ message: "Department permission required" });
     }
 
-    const id = Number(req.params.id);
+    const id = Number(req.params.id ?? req.body?.id);
     const name = String(req.body?.name || "").trim();
     const description = String(req.body?.description || "").trim();
 
@@ -4586,7 +4586,7 @@ router.put("/api/departments/:id", async (req, res) => {
   }
 });
 
-router.delete("/api/departments/:id", async (req, res) => {
+router.delete(["/api/departments/:id", "/api/departments"], async (req, res) => {
   try {
     const currentUser = authenticate(req);
 
@@ -4600,7 +4600,7 @@ router.delete("/api/departments/:id", async (req, res) => {
         .json({ message: "Department permission required" });
     }
 
-    const id = Number(req.params.id);
+    const id = Number(req.params.id ?? req.query.id ?? req.body?.id);
 
     if (!Number.isInteger(id)) {
       return res.status(400).json({ message: "Invalid department ID" });

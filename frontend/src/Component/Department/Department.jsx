@@ -33,11 +33,12 @@ const Department = () => {
 
   const updateDepartment = async (id) => {
     try {
-      const response = await fetch(getApiUrl(`/api/departments/${id}`), {
+      const response = await fetch(getApiUrl("/api/departments"), {
         method: "PUT",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          id,
           name: editName,
           description: editDescription,
         }),
@@ -72,10 +73,13 @@ const Department = () => {
     if (!window.confirm("Delete this department?")) return;
 
     try {
-      const response = await fetch(getApiUrl(`/api/departments/${id}`), {
-        method: "DELETE",
-        credentials: "include",
-      });
+      const response = await fetch(
+        getApiUrl(`/api/departments?id=${encodeURIComponent(id)}`),
+        {
+          method: "DELETE",
+          credentials: "include",
+        },
+      );
 
       const result = await readApiResponse(response);
 
