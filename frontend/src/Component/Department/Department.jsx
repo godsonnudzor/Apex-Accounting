@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { getApiUrl } from "../../context/auth";
+import { getApiUrl, readApiResponse } from "../../context/auth";
 
 const Department = () => {
   const [departments, setDepartments] = useState([]);
@@ -13,7 +13,7 @@ const Department = () => {
   useEffect(() => {
     fetch(getApiUrl("/api/departments"), { credentials: "include" })
       .then(async (response) => {
-        const result = await response.json();
+        const result = await readApiResponse(response);
 
         if (!response.ok) {
           throw new Error(result.message || "Unable to load departments");
@@ -43,7 +43,7 @@ const Department = () => {
         }),
       });
 
-      const result = await response.json();
+      const result = await readApiResponse(response);
 
       if (!response.ok) {
         throw new Error(result.message || "Unable to update department");
@@ -77,7 +77,7 @@ const Department = () => {
         credentials: "include",
       });
 
-      const result = await response.json();
+      const result = await readApiResponse(response);
 
       if (!response.ok) {
         throw new Error(result.message || "Unable to delete department");
