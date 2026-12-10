@@ -170,7 +170,14 @@ const router = createBrowserRouter([
     ),
   },
   { path: "/EmployeeDashboard", element: <EmployeeDashboardRoute /> },
-  { path: "/employee-center", element: <EmployeeDashboardRoute /> },
+  {
+    path: "/employee-center",
+    element: (
+      <PermissionRoute permission="dashboard">
+        <EmployeeCenter />
+      </PermissionRoute>
+    ),
+  },
   {
     path: "/bill",
     element: (

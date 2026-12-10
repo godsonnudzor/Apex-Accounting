@@ -392,6 +392,48 @@ router.get("/api/employees", async (req, res) => {
   }
 });
 
+router.get("/api/employee-center", async (req, res) => {
+  try {
+    const currentUser = authenticate(req);
+    if (!currentUser)
+      return res.status(401).json({ message: "Authentication required" });
+
+    const { data: employee, error } = await supabase
+      .from("employees")
+      .select(
+        "id, user_id, first_name, last_name, position, is_active, users(name, email), departments(name)",
+      )
+      .eq("user_id", currentUser.id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!employee) {
+      return res.status(404).json({
+        message: "No employee profile is linked to this software user",
+      });
+    }
+
+    return res.json({
+      employee: {
+        id: employee.id,
+        user_id: employee.user_id,
+        name:
+          employee.users?.name ||
+          `${employee.first_name} ${employee.last_name}`.trim(),
+        email: employee.users?.email || currentUser.email || null,
+        position: employee.position || null,
+        department: employee.departments?.name || null,
+        account_type: "software_user",
+        is_active: employee.is_active !== false,
+      },
+    });
+  } catch (error) {
+    console.error("Employee center lookup error:", error);
+    return res.status(500).json({
+      message: error?.message || "Unable to load employee center",
+    });
+  }
+});
+
 router.post("/api/payroll/runs", async (req, res) => {
   try {
     const currentUser = authenticate(req);

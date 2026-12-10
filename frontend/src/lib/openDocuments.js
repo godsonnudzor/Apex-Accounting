@@ -4,6 +4,7 @@ const storageKey = (userId) => `apex-erp-open-documents:${userId}`;
 
 const routeTitles = {
   "/EmployeeDashboard": "Employee workspace",
+  "/employee-center": "Employee Center",
   "/bill": "Bills",
   "/invoices": "Invoices",
   "/receipts": "Receive payment",
