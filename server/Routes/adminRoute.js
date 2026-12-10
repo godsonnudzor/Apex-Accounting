@@ -3818,7 +3818,7 @@ router.post("/api/leave-applications", async (req, res) => {
   }
 });
 
-router.patch("/api/leave-applications/:id", async (req, res) => {
+router.patch("/api/leave-applications", async (req, res) => {
   try {
     const currentUser = authenticate(req);
     if (!currentUser)
@@ -3827,7 +3827,7 @@ router.patch("/api/leave-applications/:id", async (req, res) => {
       return res.status(403).json({ message: "Admin access required" });
     }
 
-    const applicationId = Number(req.params.id);
+    const applicationId = Number(req.query?.id);
     if (!Number.isSafeInteger(applicationId) || applicationId < 1) {
       return res.status(400).json({ message: "Invalid leave application ID" });
     }

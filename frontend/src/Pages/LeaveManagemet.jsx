@@ -93,7 +93,7 @@ const LeaveManagement = () => {
     setMessage("");
     try {
       const response = await fetch(
-        getApiUrl(`/api/leave-applications/${encodeURIComponent(application.id)}`),
+        `${getApiUrl("/api/leave-applications")}?id=${encodeURIComponent(application.id)}`,
         {
           method: "PATCH",
           credentials: "include",
