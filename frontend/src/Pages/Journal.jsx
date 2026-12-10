@@ -44,6 +44,7 @@ const Journal = () => {
   const [lines, setLines] = useState([blankLine(), blankLine()]);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [deletingEntryId, setDeletingEntryId] = useState(null);
 
   const loadEntries = async () => {
     const response = await fetch(getApiUrl("/api/journal"), {
@@ -298,6 +299,52 @@ const Journal = () => {
     }
   };
 
+  const deleteEntry = async (entryId) => {
+    if (
+      !window.confirm(
+        "Delete this manual journal entry? It will be voided and kept in the audit trail.",
+      )
+    ) {
+      return;
+    }
+
+    setDeletingEntryId(entryId);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        getApiUrl(`/api/journal?id=${encodeURIComponent(entryId)}`),
+        {
+          method: "DELETE",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ page: "Journal entries" }),
+        },
+      );
+      const result = await readApiResponse(response);
+      if (!response.ok) {
+        throw new Error(result.message || "Unable to delete journal entry");
+      }
+
+      if (editingEntryId === entryId) {
+        setEditingEntryId(null);
+        setEditingEntry(null);
+        setForm({
+          entryDate: new Date().toISOString().slice(0, 10),
+          reference: "",
+          description: "",
+        });
+        setLines([blankLine(), blankLine()]);
+      }
+      setMessage(`Journal entry ${entryId} deleted.`);
+      await loadEntries();
+    } catch (deleteError) {
+      setError(deleteError.message);
+    } finally {
+      setDeletingEntryId(null);
+    }
+  };
+
   return (
     <main className="min-h-screen bg-slate-100 p-4 md:p-8">
       <div className="mx-auto max-w-7xl">
@@ -529,6 +576,16 @@ const Journal = () => {
               Debit {totals.debit.toFixed(2)} | Credit{" "}
               {totals.credit.toFixed(2)}
             </span>
+            {editingEntryId && (
+              <button
+                type="button"
+                className="rounded border border-red-300 px-4 py-2 font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                onClick={() => deleteEntry(editingEntryId)}
+                disabled={deletingEntryId === editingEntryId}
+              >
+                {deletingEntryId === editingEntryId ? "Deleting..." : "Delete"}
+              </button>
+            )}
             <button
               className="rounded bg-teal-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
               disabled={
@@ -550,6 +607,7 @@ const Journal = () => {
                 <th className="px-4 py-3">Reference</th>
                 <th className="px-4 py-3">Suppliers / Employees / Customers</th>
                 <th className="px-4 py-3">Lines</th>
+                <th className="px-4 py-3">Action</th>
               </tr>
             </thead>
             <tbody>
@@ -565,12 +623,26 @@ const Journal = () => {
                   <td className="px-4 py-3">
                     {entry.journal_lines?.length || 0}
                   </td>
+                  <td className="px-4 py-3">
+                    {entry.source === "manual" && entry.status === "posted" ? (
+                      <button
+                        type="button"
+                        className="rounded border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                        onClick={() => deleteEntry(entry.id)}
+                        disabled={deletingEntryId === entry.id}
+                      >
+                        {deletingEntryId === entry.id ? "Deleting..." : "Delete"}
+                      </button>
+                    ) : (
+                      "-"
+                    )}
+                  </td>
                 </tr>
               ))}
               {!entries.length && (
                 <tr>
                   <td
-                    colSpan="6"
+                    colSpan="7"
                     className="px-4 py-8 text-center text-slate-500"
                   >
                     No journal entries found.
