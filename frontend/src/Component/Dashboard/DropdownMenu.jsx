@@ -53,7 +53,7 @@ const MENU = [
       { label: "Departments", href: "/department", permissions: ["departments"] },
       { label: "Employee records", href: "/employees", permissions: ["employeeManagement"] },
       { label: "Salaries", href: "/salary", permissions: ["salaries"] },
-      { label: "Leave", href: "/leaveManagement", permissions: ["leaveManagement"] },
+      { label: "Leave management", href: "/leaveManagement", permissions: ["leaveManagement"] },
      
     ],
   },

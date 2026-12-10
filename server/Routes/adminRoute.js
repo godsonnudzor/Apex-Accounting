@@ -877,11 +877,29 @@ const canUseAccounting = async (req, permission = "write_cheque") => {
   };
 };
 
+const canUseLeaveManagement = async (req) => {
+  const currentUser = authenticate(req);
+  if (!currentUser) return { currentUser: null, allowed: false };
+  if (String(currentUser.role).toLowerCase() === "admin")
+    return { currentUser, allowed: true };
+
+  const { data, error } = await supabase
+    .from("employee_permissions")
+    .select("leave_management")
+    .eq("user_id", currentUser.id)
+    .maybeSingle();
+  if (error) throw error;
+  return { currentUser, allowed: data?.leave_management === true };
+};
+
 const isValidDateOnly = (value) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00.000Z`);
   return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value;
 };
+
+const leaveApplicationSelect =
+  "id, user_id, leave_type, start_date, end_date, reason, status, admin_note, reviewed_at, created_at, updated_at, applicant:users!leave_applications_user_id_fkey(name, email), reviewer:users!leave_applications_reviewed_by_fkey(name)";
 
 const getAccountingActorName = async (user) => {
   const { data, error } = await supabase
@@ -3722,6 +3740,137 @@ router.post(
   ],
   (req, res) => createSettlement(req, res, "supplier_payment"),
 );
+
+router.get("/api/leave-applications", async (req, res) => {
+  try {
+    const { currentUser, allowed } = await canUseLeaveManagement(req);
+    if (!currentUser)
+      return res.status(401).json({ message: "Authentication required" });
+    if (!allowed)
+      return res.status(403).json({ message: "Leave management permission required" });
+
+    let query = supabase
+      .from("leave_applications")
+      .select(leaveApplicationSelect)
+      .order("created_at", { ascending: false });
+    if (String(currentUser.role).toLowerCase() !== "admin") {
+      query = query.eq("user_id", currentUser.id);
+    }
+
+    const { data, error } = await query;
+    if (error) throw error;
+    return res.json({ applications: data || [] });
+  } catch (error) {
+    console.error("Leave application lookup error:", error);
+    return res.status(500).json({
+      message: error?.message || "Unable to load leave applications",
+    });
+  }
+});
+
+router.post("/api/leave-applications", async (req, res) => {
+  try {
+    const { currentUser, allowed } = await canUseLeaveManagement(req);
+    if (!currentUser)
+      return res.status(401).json({ message: "Authentication required" });
+    if (!allowed)
+      return res.status(403).json({ message: "Leave management permission required" });
+
+    const leaveType = String(req.body?.leaveType || "").trim();
+    const startDate = String(req.body?.startDate || "").trim();
+    const endDate = String(req.body?.endDate || "").trim();
+    const reason = String(req.body?.reason || "").trim();
+    if (!leaveType || leaveType.length > 80) {
+      return res.status(400).json({ message: "Enter a valid leave type" });
+    }
+    if (!isValidDateOnly(startDate) || !isValidDateOnly(endDate)) {
+      return res.status(400).json({ message: "Enter valid leave dates" });
+    }
+    if (endDate < startDate) {
+      return res.status(400).json({
+        message: "Leave end date must be on or after the start date",
+      });
+    }
+    if (!reason || reason.length > 2000) {
+      return res.status(400).json({
+        message: "Enter a reason of no more than 2000 characters",
+      });
+    }
+
+    const { data, error } = await supabase
+      .from("leave_applications")
+      .insert({
+        user_id: currentUser.id,
+        leave_type: leaveType,
+        start_date: startDate,
+        end_date: endDate,
+        reason,
+      })
+      .select(leaveApplicationSelect)
+      .single();
+    if (error) throw error;
+    return res.status(201).json({ application: data });
+  } catch (error) {
+    console.error("Leave application creation error:", error);
+    return res.status(500).json({
+      message: error?.message || "Unable to submit leave application",
+    });
+  }
+});
+
+router.patch("/api/leave-applications/:id", async (req, res) => {
+  try {
+    const currentUser = authenticate(req);
+    if (!currentUser)
+      return res.status(401).json({ message: "Authentication required" });
+    if (String(currentUser.role).toLowerCase() !== "admin") {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+
+    const applicationId = Number(req.params.id);
+    if (!Number.isSafeInteger(applicationId) || applicationId < 1) {
+      return res.status(400).json({ message: "Invalid leave application ID" });
+    }
+    const status = String(req.body?.status || "").trim();
+    if (!["approved", "rejected"].includes(status)) {
+      return res.status(400).json({
+        message: "Leave application status must be approved or rejected",
+      });
+    }
+    const adminNote = String(req.body?.adminNote || "").trim();
+    if (adminNote.length > 2000) {
+      return res.status(400).json({
+        message: "Administrator note must be no more than 2000 characters",
+      });
+    }
+
+    const { data, error } = await supabase
+      .from("leave_applications")
+      .update({
+        status,
+        admin_note: adminNote || null,
+        reviewed_by: currentUser.id,
+        reviewed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", applicationId)
+      .eq("status", "pending")
+      .select(leaveApplicationSelect)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) {
+      return res.status(409).json({
+        message: "Leave application not found or already reviewed",
+      });
+    }
+    return res.json({ application: data });
+  } catch (error) {
+    console.error("Leave application review error:", error);
+    return res.status(500).json({
+      message: error?.message || "Unable to review leave application",
+    });
+  }
+});
 
 router.get("/api/journal/lookups", async (req, res) => {
   try {

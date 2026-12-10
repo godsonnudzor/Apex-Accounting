@@ -38,6 +38,13 @@ const ShortcutLinks = ({
       active: pathname.startsWith("/employees"),
     },
     {
+      label: "Leave",
+      icon: "▣",
+      to: "/leaveManagement",
+      visible: hasPermission("leaveManagement"),
+      active: pathname.startsWith("/leaveManagement"),
+    },
+    {
       label: "Online banking",
       icon: "▣",
       to: "/write-cheque",
