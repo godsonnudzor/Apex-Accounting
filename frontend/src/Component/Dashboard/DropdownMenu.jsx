@@ -13,6 +13,8 @@ const MENU = [
       { label: "Journal Entries", href: "/journal", permissions: ["writeCheque"] },
       { label: "Audit Trail", href: "/audit-trail", permissions: ["writeCheque"] },
       { label: "Group Ledgers", href: "/GroupAccount", permissions: ["groupAccount"] },
+       { label: "Tax analyzer", href: "/tax-analyzer", permissions: ["taxJurisdictions", "userScenarios"] },
+      { label: "Tax brackets", href: "/tax-analyzer/brackets", permissions: ["taxBrackets"] },
     ],
   },
   {
@@ -52,8 +54,7 @@ const MENU = [
       { label: "Employee records", href: "/employees", permissions: ["employeeManagement"] },
       { label: "Salaries", href: "/salary", permissions: ["salaries"] },
       { label: "Leave", href: "/leaveManagement", permissions: ["leaveManagement"] },
-      { label: "Tax analyzer", href: "/tax-analyzer", permissions: ["taxJurisdictions", "userScenarios"] },
-      { label: "Tax brackets", href: "/tax-analyzer/brackets", permissions: ["taxBrackets"] },
+     
     ],
   },
   {
