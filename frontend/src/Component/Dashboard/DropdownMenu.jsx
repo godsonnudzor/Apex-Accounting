@@ -47,10 +47,9 @@ const MENU = [
   {
     label: "Employees",
     items: [
-      { label: "Employees Center", href: "/EmployeeDashboard", permissions: ["dashboard"] },
+      { label: "Employee Center", href: "/PayrollDashboard", permissions: ["payroll"] },
       { label: "Departments", href: "/department", permissions: ["departments"] },
       { label: "Employee records", href: "/employees", permissions: ["employeeManagement"] },
-      { label: "Payroll", href: "/PayrollDashboard", permissions: ["payroll"] },
       { label: "Salaries", href: "/salary", permissions: ["salaries"] },
       { label: "Leave", href: "/leaveManagement", permissions: ["leaveManagement"] },
       { label: "Tax analyzer", href: "/tax-analyzer", permissions: ["taxJurisdictions", "userScenarios"] },
