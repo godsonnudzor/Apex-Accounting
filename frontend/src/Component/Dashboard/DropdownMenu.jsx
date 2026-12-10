@@ -4,7 +4,7 @@ import { useAuth } from "../../context/auth";
 import "../../App.css";
 
 const MENU = [
-  { label: "Dashboard", href: "/EmployeeDashboard", permissions: ["dashboard"] },
+  
   {
     label: "File",
     items: [
@@ -64,7 +64,7 @@ const MENU = [
       { label: "Balance Sheet", href: "/financial-reports/balance-sheet", permissions: ["reports", "writeCheque"] },
     ],
   },
-  { label: "Settings", href: "/settings", adminOnly: true },
+
 ];
 
 function Arrow({ open }) {
