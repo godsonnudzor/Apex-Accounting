@@ -49,7 +49,7 @@ const MENU = [
   {
     label: "Employees",
     items: [
-      { label: "Employee Center", href: "/employee-center", permissions: ["dashboard"] },
+      { label: "Payroll dashboard", href: "/PayrollDashboard", permissions: ["payroll"] },
       { label: "Departments", href: "/department", permissions: ["departments"] },
       { label: "Employee records", href: "/employees", permissions: ["employeeManagement"] },
       { label: "Salaries", href: "/salary", permissions: ["salaries"] },

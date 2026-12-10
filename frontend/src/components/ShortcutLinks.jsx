@@ -17,11 +17,11 @@ const ShortcutLinks = ({
       active: pathname === (isAdmin ? "/dashboard" : "/EmployeeDashboard"),
     },
     {
-      label: "Employee Center",
+      label: "Payroll",
       icon: "♟",
-      to: "/employee-center",
-      visible: isAdmin || hasPermission("dashboard"),
-      active: pathname === "/employee-center",
+      to: "/PayrollDashboard",
+      visible: isAdmin || hasPermission("payroll"),
+      active: pathname === "/PayrollDashboard",
     },
     {
       label: "Customers",

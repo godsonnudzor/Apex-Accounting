@@ -12,7 +12,6 @@ import {
 import Login from "./Pages/Login";
 import SignUp from "./Pages/Signup";
 import Deshboard from "./Pages/Deshboard";
-import EmployeeCenter from "./Pages/EmployeeCenter";
 import Bill from "./Pages/Bill";
 import Invoice from "./Pages/Invoice";
 import Settlement from "./Pages/Settlement";
@@ -172,11 +171,7 @@ const router = createBrowserRouter([
   { path: "/EmployeeDashboard", element: <EmployeeDashboardRoute /> },
   {
     path: "/employee-center",
-    element: (
-      <PermissionRoute permission="dashboard">
-        <EmployeeCenter />
-      </PermissionRoute>
-    ),
+    element: <Navigate to="/PayrollDashboard" replace />,
   },
   {
     path: "/bill",

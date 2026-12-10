@@ -392,44 +392,142 @@ router.get("/api/employees", async (req, res) => {
   }
 });
 
-router.get("/api/employee-center", async (req, res) => {
+router.get("/api/payroll/overview", async (req, res) => {
   try {
     const currentUser = authenticate(req);
     if (!currentUser)
       return res.status(401).json({ message: "Authentication required" });
 
-    const { data: employee, error } = await supabase
-      .from("employees")
-      .select(
-        "id, user_id, first_name, last_name, position, is_active, users(name, email), departments(name)",
-      )
-      .eq("user_id", currentUser.id)
-      .maybeSingle();
-    if (error) throw error;
-    if (!employee) {
-      return res.status(404).json({
-        message: "No employee profile is linked to this software user",
-      });
+    const isAdmin = String(currentUser.role).toLowerCase() === "admin";
+    if (!isAdmin) {
+      const { data: permissions, error: permissionError } = await supabase
+        .from("employee_permissions")
+        .select("payroll")
+        .eq("user_id", currentUser.id)
+        .maybeSingle();
+      if (permissionError) throw permissionError;
+      if (permissions?.payroll !== true) {
+        return res.status(403).json({ message: "Payroll permission required" });
+      }
     }
 
-    return res.json({
-      employee: {
+    const leaveQuery = supabase
+      .from("leave_applications")
+      .select("id, user_id, status");
+    const leaveResult = isAdmin
+      ? await leaveQuery
+      : await leaveQuery.eq("user_id", currentUser.id);
+    if (leaveResult.error) throw leaveResult.error;
+    const leaveApplications = leaveResult.data || [];
+    const leaveSummary = {
+      appliedFor: leaveApplications.length,
+      approved: leaveApplications.filter((application) => application.status === "approved").length,
+      pending: leaveApplications.filter((application) => application.status === "pending").length,
+      rejected: leaveApplications.filter((application) => application.status === "rejected").length,
+    };
+
+    if (isAdmin) {
+      const [employeeResult, departmentResult, payrollResult] = await Promise.all([
+        supabase
+          .from("employees")
+          .select("id, user_id, first_name, last_name, position, is_active, users(name, email), departments(name)")
+          .order("first_name", { ascending: true }),
+        supabase.from("departments").select("id"),
+        supabase
+          .from("payroll_runs")
+          .select("id, period_start, period_end, currency, total_gross, total_employer_cost")
+          .neq("status", "draft")
+          .order("period_end", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ]);
+      if (employeeResult.error) throw employeeResult.error;
+      if (departmentResult.error) throw departmentResult.error;
+      if (payrollResult.error) throw payrollResult.error;
+
+      const employees = (employeeResult.data || []).map((employee) => ({
         id: employee.id,
-        user_id: employee.user_id,
         name:
           employee.users?.name ||
           `${employee.first_name} ${employee.last_name}`.trim(),
-        email: employee.users?.email || currentUser.email || null,
+        email: employee.users?.email || null,
         position: employee.position || null,
         department: employee.departments?.name || null,
-        account_type: "software_user",
+        account_type: employee.user_id ? "software_user" : "payroll_only",
         is_active: employee.is_active !== false,
-      },
+      }));
+
+      return res.json({
+        view: "admin",
+        employees,
+        summary: {
+          totalEmployees: employees.length,
+          totalDepartments: departmentResult.data?.length || 0,
+          latestPayroll: payrollResult.data
+            ? {
+                periodStart: payrollResult.data.period_start,
+                periodEnd: payrollResult.data.period_end,
+                currency: payrollResult.data.currency,
+                grossPay: Number(payrollResult.data.total_gross || 0),
+                employerCost: Number(payrollResult.data.total_employer_cost || 0),
+              }
+            : null,
+          leave: leaveSummary,
+        },
+      });
+    }
+
+    const { data: employee, error: employeeError } = await supabase
+      .from("employees")
+      .select("id, first_name, last_name, position, is_active, users(name, email), departments(name)")
+      .eq("user_id", currentUser.id)
+      .maybeSingle();
+    if (employeeError) throw employeeError;
+
+    let latestPayroll = null;
+    if (employee) {
+      const { data: payrollEntry, error: payrollError } = await supabase
+        .from("payroll_entries")
+        .select("gross_pay, net_pay, payroll_runs(period_start, period_end, currency, status)")
+        .eq("employee_id", employee.id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (payrollError) throw payrollError;
+      const payrollRun = Array.isArray(payrollEntry?.payroll_runs)
+        ? payrollEntry.payroll_runs[0]
+        : payrollEntry?.payroll_runs;
+      if (payrollEntry && payrollRun) {
+        latestPayroll = {
+          periodStart: payrollRun.period_start,
+          periodEnd: payrollRun.period_end,
+          currency: payrollRun.currency,
+          status: payrollRun.status,
+          grossPay: Number(payrollEntry.gross_pay || 0),
+          netPay: Number(payrollEntry.net_pay || 0),
+        };
+      }
+    }
+
+    return res.json({
+      view: "employee",
+      employee: employee
+        ? {
+            name:
+              employee.users?.name ||
+              `${employee.first_name} ${employee.last_name}`.trim(),
+            email: employee.users?.email || currentUser.email || null,
+            position: employee.position || null,
+            department: employee.departments?.name || null,
+            is_active: employee.is_active !== false,
+          }
+        : null,
+      summary: { latestPayroll, leave: leaveSummary },
     });
   } catch (error) {
-    console.error("Employee center lookup error:", error);
+    console.error("Payroll overview lookup error:", error);
     return res.status(500).json({
-      message: error?.message || "Unable to load employee center",
+      message: error?.message || "Unable to load payroll overview",
     });
   }
 });
