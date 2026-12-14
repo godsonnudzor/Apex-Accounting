@@ -161,10 +161,15 @@ export default function DropdownMenu({ menu = MENU }) {
   const isAdmin = String(user?.role).toLowerCase() === "admin";
   const visibleMenu = menu.flatMap((entry) => {
     if (entry.adminOnly && !isAdmin) return [];
-    if (entry.permissions && !entry.permissions.some(hasPermission)) return [];
+    if (
+      entry.permissions &&
+      !entry.permissions.some((permission) => hasPermission(permission))
+    ) {
+      return [];
+    }
     if (!entry.items) return [entry];
     const items = entry.items.filter(({ permissions }) =>
-      permissions.some(hasPermission),
+      permissions.some((permission) => hasPermission(permission)),
     );
     return items.length ? [{ ...entry, items }] : [];
   });
