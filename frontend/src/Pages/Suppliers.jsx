@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { getApiUrl } from "../context/auth";
+import { getApiUrl, useAuth } from "../context/auth";
 
 const tabs = [
   { id: "address", label: "Address Info" },
@@ -109,6 +109,7 @@ const toForm = (supplier) => ({
 });
 
 const Suppliers = () => {
+  const { hasPermission } = useAuth();
   const location = useLocation();
   const [accounts, setAccounts] = useState([]);
   const [form, setForm] = useState(initialForm);
@@ -117,6 +118,11 @@ const Suppliers = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const canEditSuppliers = (action) =>
+    hasPermission("bills", action) ||
+    hasPermission("writeCheque", action) ||
+    hasPermission("invoice", action);
+  const canSaveSupplier = canEditSuppliers(editingId ? "update" : "create");
   const [supplierBalance, setSupplierBalance] = useState(null);
   const [balanceLoading, setBalanceLoading] = useState(false);
   const [balanceError, setBalanceError] = useState("");
@@ -502,7 +508,7 @@ const Suppliers = () => {
 
           <div className="flex flex-wrap justify-end gap-3 border-t border-slate-200 bg-slate-50 px-5 py-4 sm:px-6">
             {editingId && <button type="button" onClick={resetForm} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">Cancel edit</button>}
-            <button type="submit" disabled={saving} className="rounded-lg bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="submit" disabled={!canSaveSupplier || saving} className="rounded-lg bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">
               {saving ? "Saving..." : editingId ? "Save changes" : "Create supplier"}
             </button>
           </div>

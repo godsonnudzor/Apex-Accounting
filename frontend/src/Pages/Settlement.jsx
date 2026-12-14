@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { getApiUrl, readApiResponse } from "../context/auth";
+import { getApiUrl, readApiResponse, useAuth } from "../context/auth";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -11,6 +11,7 @@ const formatMoney = (amount, currency = "GHS") =>
   })}`;
 
 function Settlement({ settlementType }) {
+  const { hasPermission } = useAuth();
   const isReceipt = settlementType === "receipt";
   const partyLabel = isReceipt ? "Customer" : "Supplier";
   const partyKey = isReceipt ? "customerId" : "supplierId";
@@ -19,6 +20,13 @@ function Settlement({ settlementType }) {
   const navigate = useNavigate();
   const location = useLocation();
   const editingEntryId = location.state?.entryId || null;
+  const canSaveSettlement = editingEntryId
+    ? hasPermission("writeCheque", "update")
+    : isReceipt
+      ? hasPermission("invoice", "create") ||
+        hasPermission("bills", "create")
+      : hasPermission("bills", "create") ||
+        hasPermission("writeCheque", "create");
   const [parties, setParties] = useState([]);
   const [cashAccounts, setCashAccounts] = useState([]);
   const [transactions, setTransactions] = useState([]);
@@ -619,7 +627,13 @@ function Settlement({ settlementType }) {
             </button>
             <button
               type="submit"
-              disabled={saving || lookupLoading || pendingLoading || total <= 0}
+              disabled={
+                !canSaveSettlement ||
+                saving ||
+                lookupLoading ||
+                pendingLoading ||
+                total <= 0
+              }
               className="rounded-md bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {saving

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { getApiUrl, readApiResponse } from "../context/auth";
+import { getApiUrl, readApiResponse, useAuth } from "../context/auth";
 
 const blankLine = () => ({
   accountSelection: "",
@@ -25,6 +25,7 @@ const accountTypeLabels = {
 
 const Journal = () => {
   const location = useLocation();
+  const { hasPermission } = useAuth();
   const [editingEntryId, setEditingEntryId] = useState(null);
   const [editingEntry, setEditingEntry] = useState(null);
   const [lookupsLoaded, setLookupsLoaded] = useState(false);
@@ -45,6 +46,10 @@ const Journal = () => {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [deletingEntryId, setDeletingEntryId] = useState(null);
+  const canWriteEntry = hasPermission(
+    "writeCheque",
+    editingEntryId ? "update" : "create",
+  );
 
   const loadEntries = async () => {
     const response = await fetch(getApiUrl("/api/journal"), {
@@ -542,6 +547,7 @@ const Journal = () => {
                       <button
                         type="button"
                         className="text-red-600"
+                        disabled={!canWriteEntry}
                         onClick={() =>
                           setLines((current) =>
                             current.filter(
@@ -562,6 +568,7 @@ const Journal = () => {
             <button
               type="button"
               className="rounded border border-slate-300 px-3 py-2 text-sm"
+              disabled={!canWriteEntry}
               onClick={() => setLines((current) => [...current, blankLine()])}
             >
               Add line
@@ -581,7 +588,10 @@ const Journal = () => {
                 type="button"
                 className="rounded border border-red-300 px-4 py-2 font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
                 onClick={() => deleteEntry(editingEntryId)}
-                disabled={deletingEntryId === editingEntryId}
+                disabled={
+                  !hasPermission("writeCheque", "delete") ||
+                  deletingEntryId === editingEntryId
+                }
               >
                 {deletingEntryId === editingEntryId ? "Deleting..." : "Delete"}
               </button>
@@ -589,6 +599,7 @@ const Journal = () => {
             <button
               className="rounded bg-teal-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
               disabled={
+                !canWriteEntry ||
                 Math.abs(totals.debit - totals.credit) >= 0.005 ||
                 Boolean(editingEntryId && (!editingEntry || !lookupsLoaded))
               }
@@ -629,7 +640,10 @@ const Journal = () => {
                         type="button"
                         className="rounded border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
                         onClick={() => deleteEntry(entry.id)}
-                        disabled={deletingEntryId === entry.id}
+                        disabled={
+                          !hasPermission("writeCheque", "delete") ||
+                          deletingEntryId === entry.id
+                        }
                       >
                         {deletingEntryId === entry.id ? "Deleting..." : "Delete"}
                       </button>

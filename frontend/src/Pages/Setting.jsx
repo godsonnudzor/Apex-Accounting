@@ -71,6 +71,8 @@ const permissionLabels = [
   },
   { key: "reports", label: "Reports", description: "Open financial reports" },
 ];
+const permissionActions = ["view", "create", "update", "delete"];
+const viewOnlyPermissions = new Set(["dashboard", "reports"]);
 const defaults = {
   dashboard: true,
   writeCheque: false,
@@ -86,6 +88,17 @@ const defaults = {
   leaveManagement: false,
   reports: false,
   groupAccount: false,
+  actions: Object.fromEntries(
+    permissionLabels.map(({ key }) => [
+      key,
+      {
+        view: key === "dashboard",
+        create: false,
+        update: false,
+        delete: false,
+      },
+    ]),
+  ),
 };
 
 function Setting() {
@@ -95,6 +108,7 @@ function Setting() {
   const [savedPermissions, setSavedPermissions] = useState({});
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     fetch(getApiUrl("/api/users"), { credentials: "include" })
@@ -121,29 +135,50 @@ function Setting() {
     ? savedPermissions[selectedEmployee.id] || getPermissions(selectedEmployee)
     : defaults;
 
-  const togglePermission = async (key) => {
-    if (!selectedEmployee || selectedEmployee.role === "admin") return;
-    const next = { ...selectedPermissions, [key]: !selectedPermissions[key] };
+  const savePermissions = async (next) => {
+    if (!selectedEmployee || selectedEmployee.role === "admin" || saving) return;
+    const employee = selectedEmployee;
     setSavedPermissions((current) => ({
       ...current,
-      [selectedEmployee.id]: next,
+      [employee.id]: next,
     }));
     setError("");
+    setSaving(true);
     try {
-      const saved = await updatePermissions(selectedEmployee.id, next);
+      const saved = await updatePermissions(employee.id, next);
       setSavedPermissions((current) => ({
         ...current,
-        [selectedEmployee.id]: saved,
+        [employee.id]: saved,
       }));
       setMessage("Permissions saved");
       window.setTimeout(() => setMessage(""), 2200);
     } catch (saveError) {
       setSavedPermissions((current) => ({
         ...current,
-        [selectedEmployee.id]: selectedPermissions,
+        [employee.id]: selectedPermissions,
       }));
       setError(saveError.message);
+    } finally {
+      setSaving(false);
     }
+  };
+  const updateAction = (key, action, checked) => {
+    const currentActions = selectedPermissions.actions[key];
+    const nextActionsForModule =
+      action === "view"
+        ? checked
+          ? { ...currentActions, view: true }
+          : { view: false, create: false, update: false, delete: false }
+        : { ...currentActions, [action]: checked, view: true };
+    const actions = {
+      ...selectedPermissions.actions,
+      [key]: nextActionsForModule,
+    };
+    savePermissions({
+      ...selectedPermissions,
+      [key]: nextActionsForModule.view,
+      actions,
+    });
   };
 
   return (
@@ -219,27 +254,59 @@ function Setting() {
             <div className="settings-section-title">
               <div>
                 <h2>Workspace access</h2>
-                <p>Changes save immediately to the employee account.</p>
+                <p>
+                  View is required for Create, Update, or Delete. Changes save
+                  immediately.
+                </p>
               </div>
               <span>
-                {Object.values(selectedPermissions).filter(Boolean).length} of{" "}
+                {Object.values(selectedPermissions.actions).filter(
+                  (actions) => actions.view,
+                ).length}{" "}
+                of{" "}
                 {permissionLabels.length} enabled
               </span>
             </div>
-            <div className="permission-list">
+            <div className="permission-list" aria-label="Permission actions">
+              <div className="permission-row permission-actions-header">
+                <span />
+                {permissionActions.map((action) => (
+                  <strong key={action}>{action}</strong>
+                ))}
+              </div>
               {permissionLabels.map((permission) => (
                 <div className="permission-row" key={permission.key}>
                   <div>
                     <strong>{permission.label}</strong>
                     <p>{permission.description}</p>
                   </div>
-                  <button
-                    className={`permission-toggle ${selectedPermissions[permission.key] ? "on" : ""}`}
-                    aria-pressed={selectedPermissions[permission.key]}
-                    onClick={() => togglePermission(permission.key)}
-                  >
-                    <span />
-                  </button>
+                  {permissionActions.map((action) => (
+                    <label className="permission-action" key={action}>
+                      <input
+                        type="checkbox"
+                        checked={
+                          selectedPermissions.actions[permission.key]?.[action] ||
+                          false
+                        }
+                        disabled={
+                          saving ||
+                          selectedEmployee.role === "admin" ||
+                          (action !== "view" &&
+                            viewOnlyPermissions.has(permission.key)) ||
+                          (action !== "view" &&
+                            !selectedPermissions.actions[permission.key]?.view)
+                        }
+                        onChange={(event) =>
+                          updateAction(
+                            permission.key,
+                            action,
+                            event.target.checked,
+                          )
+                        }
+                        aria-label={`${permission.label}: ${action}`}
+                      />
+                    </label>
+                  ))}
                 </div>
               ))}
             </div>

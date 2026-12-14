@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { getApiUrl, readApiResponse } from "../../context/auth";
+import { getApiUrl, readApiResponse, useAuth } from "../../context/auth";
 
 const Department = () => {
+  const { hasPermission } = useAuth();
   const [departments, setDepartments] = useState([]);
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
@@ -116,7 +117,8 @@ const Department = () => {
 
       <Link
         to="/department/add"
-        className="rounded bg-teal-500 px-4 py-2 text-white hover:bg-teal-600"
+        className={`rounded bg-teal-500 px-4 py-2 text-white hover:bg-teal-600 ${hasPermission("departments", "create") ? "" : "pointer-events-none opacity-50"}`}
+        aria-disabled={!hasPermission("departments", "create")}
       >
         Add New Department
       </Link>
@@ -168,6 +170,7 @@ const Department = () => {
                     <td className="border border-gray-200 px-4 py-3 text-center">
                       <button
                         onClick={() => updateDepartment(department.id)}
+                        disabled={!hasPermission("departments", "update")}
                         className="mr-2 rounded bg-blue-500 px-3 py-1 text-white hover:bg-blue-600"
                       >
                         Save
@@ -194,6 +197,7 @@ const Department = () => {
                     <td className="border border-gray-200 px-4 py-3 text-center">
                       <button
                         onClick={() => startEdit(department)}
+                        disabled={!hasPermission("departments", "update")}
                         className="mr-2 rounded bg-yellow-500 px-3 py-1 text-white hover:bg-yellow-600"
                       >
                         Update
@@ -201,6 +205,7 @@ const Department = () => {
 
                       <button
                         onClick={() => deleteDepartment(department.id)}
+                        disabled={!hasPermission("departments", "delete")}
                         className="rounded bg-red-500 px-3 py-1 text-white hover:bg-red-600"
                       >
                         Delete

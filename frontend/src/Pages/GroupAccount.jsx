@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { getApiUrl, readApiResponse } from "../context/auth";
+import { getApiUrl, readApiResponse, useAuth } from "../context/auth";
 
 const accountTypes = ["asset", "liability", "equity", "income", "expense"];
 
 function GroupAccount() {
+  const { hasPermission } = useAuth();
   const [groups, setGroups] = useState([]);
   const [name, setName] = useState("");
   const [accountType, setAccountType] = useState("asset");
@@ -126,7 +127,11 @@ function GroupAccount() {
             </label>
             <button
               type="submit"
-              disabled={saving}
+              disabled={
+                saving ||
+                (!hasPermission("groupAccount", "create") &&
+                  !hasPermission("writeCheque", "create"))
+              }
               className="rounded-md bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
             >
               {saving ? "Creating…" : "Create group"}

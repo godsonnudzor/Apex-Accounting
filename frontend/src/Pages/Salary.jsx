@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { getApiUrl, readApiResponse } from "../context/auth";
+import { getApiUrl, readApiResponse, useAuth } from "../context/auth";
 import { formatCurrency } from "../utils/taxCalculator";
 import {
   calculateGhanaPayroll,
@@ -45,6 +45,7 @@ const PAYROLL_COLUMNS = [
 ];
 
 const Salary = () => {
+  const { hasPermission } = useAuth();
   const [employees, setEmployees] = useState([]);
   const [periodStart, setPeriodStart] = useState("2026-09-01");
   const [periodEnd, setPeriodEnd] = useState("2030-09-30");
@@ -151,7 +152,11 @@ const Salary = () => {
             <button
               className="self-end rounded bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-50"
               onClick={savePayrollRun}
-              disabled={saving || !entries.length}
+              disabled={
+                !hasPermission("salaries", "create") ||
+                saving ||
+                !entries.length
+              }
             >
               {saving ? "Saving..." : "Save payroll run"}
             </button>

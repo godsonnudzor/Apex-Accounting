@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { getApiUrl, readApiResponse } from "../context/auth";
+import { getApiUrl, readApiResponse, useAuth } from "../context/auth";
 import QuickReport from "../components/QuickReport";
 
 const accountTypes = ["asset", "liability", "equity", "income", "expense"];
@@ -17,6 +17,7 @@ const initialAccountForm = {
 };
 
 const ChartOfAccounts = () => {
+  const { hasPermission } = useAuth();
   const [accounts, setAccounts] = useState([]);
   const [groupLedgers, setGroupLedgers] = useState([]);
   const [parties, setParties] = useState({ suppliers: [], customers: [], employees: [] });
@@ -37,6 +38,10 @@ const ChartOfAccounts = () => {
   const [ledgerContextMenu, setLedgerContextMenu] = useState(null);
   const showCreateDialog = searchParams.get("create") === "1";
   const showAccountDialog = showCreateDialog || Boolean(editingAccount);
+  const canWriteLedgerAccount = hasPermission(
+    "writeCheque",
+    editingAccount ? "update" : "create",
+  );
 
   const loadAccounts = async () => {
     const response = await fetch(getApiUrl("/api/ledger/accounts"), { credentials: "include" });
@@ -347,6 +352,7 @@ const ChartOfAccounts = () => {
           <div className="flex flex-wrap gap-3">
             <button
               type="button"
+              disabled={!hasPermission("writeCheque", "create")}
               onClick={() => {
                 setAccountError("");
                 setAccountMessage("");
@@ -639,7 +645,11 @@ const ChartOfAccounts = () => {
                   </button>
                   <button
                     type="submit"
-                    disabled={savingAccount || (!editingAccount && accountForm.kind === "ledger" && loading)}
+                    disabled={
+                      !canWriteLedgerAccount ||
+                      savingAccount ||
+                      (!editingAccount && accountForm.kind === "ledger" && loading)
+                    }
                     className="rounded bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
                   >
                     {savingAccount ? "Saving…" : editingAccount ? "Save changes" : "Create account"}

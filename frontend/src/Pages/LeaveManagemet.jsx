@@ -22,8 +22,11 @@ const formatDate = (date) =>
   });
 
 const LeaveManagement = () => {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const isAdmin = String(user?.role).toLowerCase() === "admin";
+  const canCreate = hasPermission("leaveManagement", "create");
+  const canReview =
+    isAdmin || hasPermission("leaveManagement", "update");
   const [applications, setApplications] = useState([]);
   const [form, setForm] = useState(initialForm);
   const [adminNotes, setAdminNotes] = useState({});
@@ -126,7 +129,7 @@ const LeaveManagement = () => {
           </p>
           <h1 className="mt-1 text-3xl font-bold">Leave management</h1>
           <p className="mt-2 text-sm text-slate-600">
-            {isAdmin
+            {canReview
               ? "Review employee leave applications and record your decision."
               : "Submit a leave application and check its approval status."}
           </p>
@@ -143,7 +146,7 @@ const LeaveManagement = () => {
           </p>
         ) : null}
 
-        {!isAdmin ? (
+        {!isAdmin && canCreate ? (
           <form
             onSubmit={submitApplication}
             className="mb-8 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
@@ -213,7 +216,7 @@ const LeaveManagement = () => {
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xl font-semibold">
-              {isAdmin ? "Employee applications" : "My applications"}
+              {canReview ? "Employee applications" : "My applications"}
             </h2>
             <span className="text-sm text-slate-500">
               {applications.length} {applications.length === 1 ? "application" : "applications"}
@@ -230,7 +233,7 @@ const LeaveManagement = () => {
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      {isAdmin ? (
+                      {canReview ? (
                         <p className="font-semibold">
                           {application.applicant?.name || application.applicant?.email || "Employee"}
                         </p>
@@ -251,7 +254,7 @@ const LeaveManagement = () => {
                       <strong>Administrator note:</strong> {application.admin_note}
                     </p>
                   ) : null}
-                  {isAdmin && application.status === "pending" ? (
+                  {canReview && application.status === "pending" ? (
                     <div className="mt-4 border-t border-slate-100 pt-4">
                       <label className="block text-sm font-medium text-slate-700">
                         Decision note (optional)

@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { getApiUrl } from "../../context/auth";
+import { getApiUrl, useAuth } from "../../context/auth";
 
 const Add = () => {
   const navigate = useNavigate();
+  const { hasPermission } = useAuth();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [error, setError] = useState("");
@@ -70,7 +71,7 @@ const Add = () => {
           {error ? <p className="mt-3 text-sm text-red-600" role="alert">{error}</p> : null}
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || !hasPermission("departments", "create")}
             className='px-4 py-2 bg-teal-500 text-white rounded hover:bg-teal-600 mt-4 disabled:opacity-50'>
             {saving ? "Saving..." : "Add Department"}
           </button>

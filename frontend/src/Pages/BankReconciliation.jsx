@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import "../App.css";
-import { getApiUrl, readApiResponse } from "../context/auth";
+import { getApiUrl, readApiResponse, useAuth } from "../context/auth";
 
 const today = new Date().toISOString().slice(0, 10);
 const firstOfMonth = `${today.slice(0, 7)}-01`;
@@ -21,6 +21,7 @@ const formatMoney = (value, currency) => {
 };
 
 function BankReconciliation() {
+  const { hasPermission } = useAuth();
   const [accounts, setAccounts] = useState([]);
   const [accountId, setAccountId] = useState("");
   const [startDate, setStartDate] = useState(firstOfMonth);
@@ -64,7 +65,8 @@ function BankReconciliation() {
     Number.isFinite(Number(endingBalance)) &&
     Math.abs(difference) < 0.005 &&
     !loading &&
-    !saving;
+    !saving &&
+    hasPermission("writeCheque", "create");
 
   useEffect(() => {
     let active = true;

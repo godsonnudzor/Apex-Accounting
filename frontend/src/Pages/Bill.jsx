@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import "../App.css";
-import { getApiUrl, readApiResponse } from "../context/auth";
+import { getApiUrl, readApiResponse, useAuth } from "../context/auth";
 
 const today = new Date().toISOString().slice(0, 10);
 const currency = "GHC";
@@ -29,6 +29,7 @@ const money = (value) => `${currency} ${Number(value || 0).toFixed(2)}`;
 function Bill() {
 	const location = useLocation();
 	const navigate = useNavigate();
+	const { hasPermission } = useAuth();
 	const [bill, setBill] = useState(() => ({
 		...initialBill(),
 		supplierId: String(location.state?.supplierId || ""),
@@ -46,6 +47,7 @@ function Bill() {
 	const [lookupError, setLookupError] = useState("");
 	const [activePanel, setActivePanel] = useState("Name");
 	const [status, setStatus] = useState("");
+	const canSaveBill = hasPermission("bills", editing ? "update" : "create");
 
 	useEffect(() => {
 		const loadBillLookups = async () => {
@@ -231,8 +233,8 @@ function Bill() {
 				<div className="bill-tools">
 					<button onClick={() => notify("Saved transactions are listed in Supplier Center")}>Find</button>
 					<button onClick={clearBill}>New</button>
-					<button onClick={() => saveBill(editing ? "close" : "stay")} disabled={saving || billLoading}>{saving ? "Saving..." : editing ? "Update & Close" : "Save"}</button>
-					<button onClick={clearBill}>Delete</button>
+					<button onClick={() => saveBill(editing ? "close" : "stay")} disabled={!canSaveBill || saving || billLoading}>{saving ? "Saving..." : editing ? "Update & Close" : "Save"}</button>
+					<button onClick={clearBill} disabled={!hasPermission("bills", "delete")}>Delete</button>
 					<button onClick={() => notify("Bill memorized")}>Memorise</button>
 					<button onClick={() => window.print()}>Print</button>
 					<button onClick={() => notify("Splits recalculated")}>Recalculate</button>
@@ -298,7 +300,7 @@ function Bill() {
 						</div>
 					</div>
 
-					<div className="bill-footer-actions"><span>Exchange rate 1 GHC = <input defaultValue="1" aria-label="Exchange rate" /> GHC</span><div><button onClick={() => saveBill("close")} disabled={saving || billLoading}>{editing ? "Update & Close" : "Save & Close"}</button><button className="bill-primary" onClick={() => saveBill(editing ? "stay" : "new")} disabled={saving || billLoading}>{editing ? "Update" : "Save & New"}</button><button onClick={clearBill}>Clear</button></div></div>
+					<div className="bill-footer-actions"><span>Exchange rate 1 GHC = <input defaultValue="1" aria-label="Exchange rate" /> GHC</span><div><button onClick={() => saveBill("close")} disabled={!canSaveBill || saving || billLoading}>{editing ? "Update & Close" : "Save & Close"}</button><button className="bill-primary" onClick={() => saveBill(editing ? "stay" : "new")} disabled={!canSaveBill || saving || billLoading}>{editing ? "Update" : "Save & New"}</button><button onClick={clearBill}>Clear</button></div></div>
 				</section>
 
 				<aside className="bill-sidebar">

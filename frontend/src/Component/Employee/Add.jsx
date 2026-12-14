@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { getApiUrl, readApiResponse } from "../../context/auth";
+import { getApiUrl, readApiResponse, useAuth } from "../../context/auth";
 
 const initialForm = {
   firstName: "",
@@ -27,6 +27,7 @@ const Add = () => {
   const navigate = useNavigate();
   const { id } = useParams();
   const isEditing = Boolean(id);
+  const { hasPermission } = useAuth();
   const [form, setForm] = useState(initialForm);
   const [profileImage, setProfileImage] = useState(null);
   const [imagePreview, setImagePreview] = useState("");
@@ -434,7 +435,10 @@ const Add = () => {
             <div className="flex justify-end border-t border-slate-200 pt-6">
               <button
                 type="submit"
-                disabled={saving}
+                disabled={
+                  saving ||
+                  !hasPermission("employeeManagement", isEditing ? "update" : "create")
+                }
                 className="rounded-lg bg-teal-600 px-6 py-3 font-medium text-white transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {saving

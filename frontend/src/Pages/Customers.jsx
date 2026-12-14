@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { getApiUrl, readApiResponse } from "../context/auth";
+import { getApiUrl, readApiResponse, useAuth } from "../context/auth";
 
 const tabs = [
   { id: "address", label: "Address Info" },
@@ -105,6 +105,7 @@ const fromCustomer = (customer) => ({
 });
 
 const Customers = () => {
+  const { hasPermission } = useAuth();
   const location = useLocation();
   const [customers, setCustomers] = useState([]);
   const [form, setForm] = useState(blankForm);
@@ -145,6 +146,9 @@ const Customers = () => {
   const selectedCustomer = visibleCustomers.find((customer) => String(customer.id) === String(selectedId))
     || visibleCustomers[0]
     || null;
+  const canEditCustomers = (action) =>
+    hasPermission("invoice", action) || hasPermission("bills", action);
+  const canSaveCustomer = canEditCustomers(editingId ? "update" : "create");
 
   useEffect(() => {
     const customer = location.state?.customer;
@@ -349,8 +353,8 @@ const Customers = () => {
     <main className="min-h-screen bg-slate-100 p-3 text-slate-800 sm:p-5">
       <div className="mx-auto max-w-[1500px] overflow-hidden rounded-xl border border-slate-300 bg-white shadow-lg">
         <header className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-slate-50 px-3 py-2">
-          <button type="button" onClick={startNewCustomer} className="rounded-md bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800">+ New Customer</button>
-          <button type="submit" form="customer-profile-form" disabled={saving} className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50">{saving ? "Saving…" : editingId ? "Save Changes" : "Save Customer"}</button>
+          <button type="button" onClick={startNewCustomer} disabled={!canEditCustomers("create")} className="rounded-md bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50">+ New Customer</button>
+          <button type="submit" form="customer-profile-form" disabled={!canSaveCustomer || saving} className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50">{saving ? "Saving…" : editingId ? "Save Changes" : "Save Customer"}</button>
           <Link to="/invoices" className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium no-underline hover:bg-slate-100">Invoices</Link>
         </header>
 
@@ -406,14 +410,14 @@ const Customers = () => {
                 <div className="min-w-0">
                   <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-2">
                     <h2 className="font-semibold text-slate-800">{tabs.find((tab) => tab.id === activeTab)?.label}</h2>
-                    <button type="submit" disabled={saving} className="rounded bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">{saving ? "Saving…" : "OK"}</button>
+                    <button type="submit" disabled={!canSaveCustomer || saving} className="rounded bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">{saving ? "Saving…" : "OK"}</button>
                   </div>
                   {renderTab()}
                 </div>
               </div>
               <div className="mt-4 flex justify-end gap-2">
                 <button type="button" onClick={startNewCustomer} className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50">Cancel</button>
-                <button type="submit" disabled={saving} className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">{saving ? "Saving…" : "Save"}</button>
+                <button type="submit" disabled={!canSaveCustomer || saving} className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">{saving ? "Saving…" : "Save"}</button>
               </div>
             </form>
           </section>

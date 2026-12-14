@@ -13,6 +13,7 @@ create table if not exists public.employee_permissions (
   salaries boolean not null default false,
   leave_management boolean not null default false,
   reports boolean not null default false,
+  action_permissions jsonb not null default '{}'::jsonb,
   updated_at timestamptz not null default now()
 );
 
@@ -39,3 +40,6 @@ alter table public.employee_permissions
 
 alter table public.employee_permissions
   add column if not exists leave_management boolean not null default false;
+
+alter table public.employee_permissions
+  add column if not exists action_permissions jsonb not null default '{}'::jsonb;

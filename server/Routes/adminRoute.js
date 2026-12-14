@@ -17,6 +17,80 @@ const fallbackAdmin = {
 };
 
 const normalizeEmail = (value = "") => String(value).trim().toLowerCase();
+const permissionModules = [
+  ["dashboard", "dashboard"],
+  ["writeCheque", "write_cheque"],
+  ["payroll", "payroll"],
+  ["bills", "bills"],
+  ["invoice", "invoice"],
+  ["departments", "departments"],
+  ["employeeManagement", "employee_management"],
+  ["taxBrackets", "tax_brackets"],
+  ["taxJurisdictions", "tax_jurisdictions"],
+  ["userScenarios", "user_scenarios"],
+  ["salaries", "salaries"],
+  ["leaveManagement", "leave_management"],
+  ["groupAccount", "group_accounts"],
+  ["reports", "reports"],
+];
+const permissionActions = ["view", "create", "update", "delete"];
+const legacyActionPolicy = {
+  dashboard: ["view"],
+  payroll: ["view"],
+  employeeManagement: ["view"],
+  salaries: ["view", "create"],
+  leaveManagement: ["view", "create"],
+  groupAccount: ["view", "create"],
+  reports: ["view"],
+};
+const viewOnlyModules = new Set(["dashboard", "reports"]);
+const getLegacyActions = (key, enabled) =>
+  Object.fromEntries(
+    permissionActions.map((action) => [
+      action,
+      enabled &&
+        (legacyActionPolicy[key] || permissionActions).includes(action),
+    ]),
+  );
+const actionForMethod = (method) =>
+  ({
+    GET: "view",
+    POST: "create",
+    PUT: "update",
+    PATCH: "update",
+    DELETE: "delete",
+  })[method] || "view";
+const getActionPermissions = (data) =>
+  Object.fromEntries(
+    permissionModules.map(([key, column]) => {
+      const configured = data?.action_permissions?.[key];
+      if (!configured || typeof configured !== "object") {
+        const enabled = data?.[column] === true;
+        return [key, getLegacyActions(key, enabled)];
+      }
+      const view = configured.view === true;
+      return [
+        key,
+        {
+          view,
+          create:
+            view &&
+            !viewOnlyModules.has(key) &&
+            configured.create === true,
+          update:
+            view &&
+            !viewOnlyModules.has(key) &&
+            configured.update === true,
+          delete:
+            view &&
+            !viewOnlyModules.has(key) &&
+            configured.delete === true,
+        },
+      ];
+    }),
+  );
+const hasModuleAction = (data, key, action) =>
+  getActionPermissions(data)[key]?.[action] === true;
 
 const passwordMatches = async (candidatePassword, storedPassword) => {
   if (!candidatePassword || !storedPassword) return false;
@@ -42,20 +116,43 @@ const authenticate = (req) => {
   }
 };
 
-const hasUserPermission = async (user) => {
-  if (String(user?.role).toLowerCase() === "admin") return true;
+const canUsePermission = async (req, permission, action = actionForMethod(req.method)) => {
+  const currentUser = authenticate(req);
+  if (!currentUser) return { currentUser: null, allowed: false };
+  if (String(currentUser.role).toLowerCase() === "admin")
+    return { currentUser, allowed: true };
+  const permissions = Array.isArray(permission) ? permission : [permission];
+  if (permissions.some((name) => !permissionModules.some(([, column]) => column === name))) {
+    throw new Error("Unknown permission module");
+  }
   const { data, error } = await supabase
     .from("employee_permissions")
-    .select("departments")
-    .eq("user_id", user.id)
+    .select(`${permissions.join(",")}, action_permissions`)
+    .eq("user_id", currentUser.id)
     .maybeSingle();
   if (error) throw error;
-  return data?.departments === true;
+  return {
+    currentUser,
+    allowed: permissions.some(
+      (name) =>
+        data?.[name] === true &&
+        hasModuleAction(
+          data,
+          permissionModules.find(([, column]) => column === name)?.[0],
+          action,
+        ),
+    ),
+  };
+};
+
+const hasUserPermission = async (req) => {
+  const { allowed } = await canUsePermission(req, "departments");
+  return allowed;
 };
 
 const readPermissions = async (userId, role) => {
-  if (String(role).toLowerCase() === "admin")
-    return {
+  if (String(role).toLowerCase() === "admin") {
+    const permissions = {
       dashboard: true,
       writeCheque: true,
       bills: true,
@@ -71,10 +168,23 @@ const readPermissions = async (userId, role) => {
       reports: true,
       groupAccount: true,
     };
+    permissions.actions = Object.fromEntries(
+      permissionModules.map(([key]) => [
+        key,
+        Object.fromEntries(
+          permissionActions.map((action) => [
+            action,
+            action === "view" || !viewOnlyModules.has(key),
+          ]),
+        ),
+      ]),
+    );
+    return permissions;
+  }
   const { data, error } = await supabase
     .from("employee_permissions")
     .select(
-      "dashboard, write_cheque, bills, invoice, payroll, employee_management, tax_brackets, tax_jurisdictions, user_scenarios, departments, salaries, leave_management, reports, group_accounts",
+      "dashboard, write_cheque, bills, invoice, payroll, employee_management, tax_brackets, tax_jurisdictions, user_scenarios, departments, salaries, leave_management, reports, group_accounts, action_permissions",
     )
     .eq("user_id", userId)
     .maybeSingle();
@@ -96,6 +206,7 @@ const readPermissions = async (userId, role) => {
     leaveManagement: data?.leave_management ?? false,
     reports: data?.reports ?? false,
     groupAccount: data?.group_accounts ?? false,
+    actions: getActionPermissions(data || { dashboard: true }),
   };
 };
 
@@ -330,23 +441,18 @@ router.get("/api/users", async (req, res) => {
 
 router.get("/api/employees", async (req, res) => {
   try {
-    const currentUser = authenticate(req);
+    const { currentUser, allowed } = await canUsePermission(
+      req,
+      ["employee_management", "salaries", "write_cheque"],
+    );
     if (!currentUser)
       return res.status(401).json({ message: "Authentication required" });
-
-    if (String(currentUser.role).toLowerCase() !== "admin") {
-      const { data: permissions, error: permissionError } = await supabase
-        .from("employee_permissions")
-        .select("employee_management")
-        .eq("user_id", currentUser.id)
-        .maybeSingle();
-      if (permissionError) throw permissionError;
-      if (permissions?.employee_management !== true) {
-        return res
-          .status(403)
-          .json({ message: "Employee permission required" });
-      }
-    }
+    if (!allowed)
+      return res.status(403).json({ message: "Employee permission required" });
+    const { allowed: canViewEmployeeDetails } = await canUsePermission(req, [
+      "employee_management",
+      "salaries",
+    ]);
 
     const { data: employeeRows, error: employeeError } = await supabase
       .from("employees")
@@ -384,7 +490,16 @@ router.get("/api/employees", async (req, res) => {
       is_active: employee.is_active !== false,
     }));
 
-    return res.json({ employees });
+    return res.json({
+      employees: canViewEmployeeDetails
+        ? employees
+        : employees.map(({ id, name, email, role }) => ({
+            id,
+            name,
+            email,
+            role,
+          })),
+    });
   } catch (error) {
     console.error("Employees lookup error:", error);
     const message = error?.message || "Unable to load employees";
@@ -394,22 +509,12 @@ router.get("/api/employees", async (req, res) => {
 
 router.get("/api/payroll/overview", async (req, res) => {
   try {
-    const currentUser = authenticate(req);
+    const { currentUser, allowed } = await canUsePermission(req, "payroll");
     if (!currentUser)
       return res.status(401).json({ message: "Authentication required" });
-
+    if (!allowed)
+      return res.status(403).json({ message: "Payroll permission required" });
     const isAdmin = String(currentUser.role).toLowerCase() === "admin";
-    if (!isAdmin) {
-      const { data: permissions, error: permissionError } = await supabase
-        .from("employee_permissions")
-        .select("payroll")
-        .eq("user_id", currentUser.id)
-        .maybeSingle();
-      if (permissionError) throw permissionError;
-      if (permissions?.payroll !== true) {
-        return res.status(403).json({ message: "Payroll permission required" });
-      }
-    }
 
     const leaveQuery = supabase
       .from("leave_applications")
@@ -534,19 +639,11 @@ router.get("/api/payroll/overview", async (req, res) => {
 
 router.post("/api/payroll/runs", async (req, res) => {
   try {
-    const currentUser = authenticate(req);
+    const { currentUser, allowed } = await canUsePermission(req, "salaries");
     if (!currentUser)
       return res.status(401).json({ message: "Authentication required" });
-    if (String(currentUser.role).toLowerCase() !== "admin") {
-      const { data: permissions, error: permissionError } = await supabase
-        .from("employee_permissions")
-        .select("salaries")
-        .eq("user_id", currentUser.id)
-        .maybeSingle();
-      if (permissionError) throw permissionError;
-      if (permissions?.salaries !== true)
-        return res.status(403).json({ message: "Salary permission required" });
-    }
+    if (!allowed)
+      return res.status(403).json({ message: "Salary permission required" });
 
     const { periodStart, periodEnd, rates, totals, entries } = req.body || {};
     if (
@@ -720,10 +817,16 @@ router.post("/api/payroll/runs", async (req, res) => {
 
 router.post("/api/employees", async (req, res) => {
   try {
-    const currentUser = authenticate(req);
-    if (!currentUser || String(currentUser.role).toLowerCase() !== "admin") {
-      return res.status(403).json({ message: "Admin access required" });
-    }
+    const { currentUser, allowed } = await canUsePermission(
+      req,
+      "employee_management",
+    );
+    if (!currentUser)
+      return res.status(401).json({ message: "Authentication required" });
+    if (!allowed)
+      return res
+        .status(403)
+        .json({ message: "Employee management create permission required" });
 
     const firstName = String(req.body?.firstName || "").trim();
     const lastName = String(req.body?.lastName || "").trim();
@@ -863,19 +966,11 @@ router.post("/api/employees", async (req, res) => {
 
 router.get("/api/payroll/liabilities", async (req, res) => {
   try {
-    const currentUser = authenticate(req);
+    const { currentUser, allowed } = await canUsePermission(req, "salaries");
     if (!currentUser)
       return res.status(401).json({ message: "Authentication required" });
-    if (String(currentUser.role).toLowerCase() !== "admin") {
-      const { data: permissions, error: permissionError } = await supabase
-        .from("employee_permissions")
-        .select("salaries")
-        .eq("user_id", currentUser.id)
-        .maybeSingle();
-      if (permissionError) throw permissionError;
-      if (permissions?.salaries !== true)
-        return res.status(403).json({ message: "Salary permission required" });
-    }
+    if (!allowed)
+      return res.status(403).json({ message: "Salary permission required" });
 
     const { data: runs, error: runsError } = await supabase
       .from("payroll_runs")
@@ -931,19 +1026,11 @@ router.get("/api/payroll/liabilities", async (req, res) => {
 
 router.get("/api/payroll/register", async (req, res) => {
   try {
-    const currentUser = authenticate(req);
+    const { currentUser, allowed } = await canUsePermission(req, "salaries");
     if (!currentUser)
       return res.status(401).json({ message: "Authentication required" });
-    if (String(currentUser.role).toLowerCase() !== "admin") {
-      const { data: permissions, error: permissionError } = await supabase
-        .from("employee_permissions")
-        .select("salaries")
-        .eq("user_id", currentUser.id)
-        .maybeSingle();
-      if (permissionError) throw permissionError;
-      if (permissions?.salaries !== true)
-        return res.status(403).json({ message: "Salary permission required" });
-    }
+    if (!allowed)
+      return res.status(403).json({ message: "Salary permission required" });
 
     const period = String(req.query.month || "");
     const monthMatch = period.match(/^(\d{4})-(\d{2})$/);
@@ -999,37 +1086,16 @@ router.get("/api/payroll/register", async (req, res) => {
   }
 });
 
-const canUseAccounting = async (req, permission = "write_cheque") => {
-  const currentUser = authenticate(req);
-  if (!currentUser) return { currentUser: null, allowed: false };
-  if (String(currentUser.role).toLowerCase() === "admin")
-    return { currentUser, allowed: true };
-  const permissions = Array.isArray(permission) ? permission : [permission];
-  const { data, error } = await supabase
-    .from("employee_permissions")
-    .select(permissions.join(","))
-    .eq("user_id", currentUser.id)
-    .maybeSingle();
-  if (error) throw error;
-  return {
-    currentUser,
-    allowed: permissions.some((name) => data?.[name] === true),
-  };
+const canUseAccounting = async (
+  req,
+  permission = "write_cheque",
+  action = actionForMethod(req.method),
+) => {
+  return canUsePermission(req, permission, action);
 };
 
 const canUseLeaveManagement = async (req) => {
-  const currentUser = authenticate(req);
-  if (!currentUser) return { currentUser: null, allowed: false };
-  if (String(currentUser.role).toLowerCase() === "admin")
-    return { currentUser, allowed: true };
-
-  const { data, error } = await supabase
-    .from("employee_permissions")
-    .select("leave_management")
-    .eq("user_id", currentUser.id)
-    .maybeSingle();
-  if (error) throw error;
-  return { currentUser, allowed: data?.leave_management === true };
+  return canUsePermission(req, "leave_management");
 };
 
 const isValidDateOnly = (value) => {
@@ -1128,7 +1194,7 @@ router.get("/api/ledger/accounts", async (req, res) => {
 
 const updatePayableControlAccount = async (req, res) => {
   try {
-    const { allowed } = await canUseAccounting(req);
+    const { allowed } = await canUseAccounting(req, "write_cheque", "update");
     if (!allowed)
       return res.status(403).json({ message: "Ledger permission required" });
 
@@ -3893,7 +3959,15 @@ router.get("/api/leave-applications", async (req, res) => {
       .from("leave_applications")
       .select(leaveApplicationSelect)
       .order("created_at", { ascending: false });
-    if (String(currentUser.role).toLowerCase() !== "admin") {
+    const { allowed: canReview } = await canUsePermission(
+      req,
+      "leave_management",
+      "update",
+    );
+    if (
+      String(currentUser.role).toLowerCase() !== "admin" &&
+      !canReview
+    ) {
       query = query.eq("user_id", currentUser.id);
     }
 
@@ -3960,12 +4034,16 @@ router.post("/api/leave-applications", async (req, res) => {
 
 router.patch("/api/leave-applications", async (req, res) => {
   try {
-    const currentUser = authenticate(req);
+    const { currentUser, allowed } = await canUsePermission(
+      req,
+      "leave_management",
+    );
     if (!currentUser)
       return res.status(401).json({ message: "Authentication required" });
-    if (String(currentUser.role).toLowerCase() !== "admin") {
-      return res.status(403).json({ message: "Admin access required" });
-    }
+    if (!allowed)
+      return res
+        .status(403)
+        .json({ message: "Leave update permission required" });
 
     const applicationId = Number(req.query?.id);
     if (!Number.isSafeInteger(applicationId) || applicationId < 1) {
@@ -4704,10 +4782,16 @@ router.post("/api/payments", async (req, res) => {
 
 const updateEmployee = async (req, res) => {
   try {
-    const currentUser = authenticate(req);
-    if (!currentUser || String(currentUser.role).toLowerCase() !== "admin") {
-      return res.status(403).json({ message: "Admin access required" });
-    }
+    const { currentUser, allowed } = await canUsePermission(
+      req,
+      "employee_management",
+    );
+    if (!currentUser)
+      return res.status(401).json({ message: "Authentication required" });
+    if (!allowed)
+      return res
+        .status(403)
+        .json({ message: "Employee management update permission required" });
 
     const id = Number(req.params.id ?? req.body?.id);
     const firstName = String(req.body?.firstName || "").trim();
@@ -4822,7 +4906,7 @@ router.get("/api/departments", async (req, res) => {
     const currentUser = authenticate(req);
     if (!currentUser)
       return res.status(401).json({ message: "Authentication required" });
-    if (!(await hasUserPermission(currentUser)))
+    if (!(await hasUserPermission(req)))
       return res
         .status(403)
         .json({ message: "Department permission required" });
@@ -4844,7 +4928,7 @@ router.post("/api/departments", async (req, res) => {
     const currentUser = authenticate(req);
     if (!currentUser)
       return res.status(401).json({ message: "Authentication required" });
-    if (!(await hasUserPermission(currentUser)))
+    if (!(await hasUserPermission(req)))
       return res
         .status(403)
         .json({ message: "Department permission required" });
@@ -4890,7 +4974,7 @@ router.put(["/api/departments/:id", "/api/departments"], async (req, res) => {
       return res.status(401).json({ message: "Authentication required" });
     }
 
-    if (!(await hasUserPermission(currentUser))) {
+    if (!(await hasUserPermission(req))) {
       return res
         .status(403)
         .json({ message: "Department permission required" });
@@ -4956,7 +5040,7 @@ router.delete(["/api/departments/:id", "/api/departments"], async (req, res) => 
       return res.status(401).json({ message: "Authentication required" });
     }
 
-    if (!(await hasUserPermission(currentUser))) {
+    if (!(await hasUserPermission(req))) {
       return res
         .status(403)
         .json({ message: "Department permission required" });
@@ -5000,41 +5084,66 @@ router.put("/api/users/:userId/permissions", async (req, res) => {
     if (!currentUser || currentUser.role !== "admin")
       return res.status(403).json({ message: "Admin access required" });
     const userId = Number(req.params.userId);
-    const {
-      dashboard = true,
-      writeCheque = false,
-      bills = false,
-      invoice = false,
-      payroll = false,
-      departments = false,
-      salaries = false,
-      leaveManagement = false,
-      employeeManagement = false,
-      taxBrackets = false,
-      taxJurisdictions = false,
-      userScenarios = false,
-      groupAccount = false,
-      reports = false,
-    } = req.body;
+    if (!Number.isSafeInteger(userId) || userId < 1)
+      return res.status(400).json({ message: "Invalid user ID" });
+
+    const actions = {};
+    for (const [key] of permissionModules) {
+      const submitted = req.body?.actions?.[key];
+      if (submitted === undefined) {
+        const enabled =
+          key === "dashboard"
+            ? req.body?.dashboard !== false
+            : req.body?.[key] === true;
+        actions[key] = getLegacyActions(key, enabled);
+        continue;
+      }
+      if (
+        !submitted ||
+        typeof submitted !== "object" ||
+        permissionActions.some(
+          (action) => typeof submitted[action] !== "boolean",
+        )
+      ) {
+        return res.status(400).json({
+          message: `Invalid ${key} action permissions`,
+        });
+      }
+      if (
+        !submitted.view &&
+        permissionActions.some(
+          (action) => action !== "view" && submitted[action],
+        )
+      ) {
+        return res.status(400).json({
+          message: `View permission is required for ${key} changes`,
+        });
+      }
+      if (
+        viewOnlyModules.has(key) &&
+        permissionActions.some(
+          (action) => action !== "view" && submitted[action],
+        )
+      ) {
+        return res.status(400).json({
+          message: `${key} only supports view permission`,
+        });
+      }
+      actions[key] = Object.fromEntries(
+        permissionActions.map((action) => [action, submitted[action]]),
+      );
+    }
+
+    const columnPermissions = Object.fromEntries(
+      permissionModules.map(([key, column]) => [column, actions[key].view]),
+    );
 
     const { data, error } = await supabase
       .from("employee_permissions")
       .upsert({
         user_id: userId,
-        dashboard,
-        write_cheque: writeCheque,
-        bills,
-        invoice,
-        payroll,
-        departments,
-        salaries,
-        group_accounts: groupAccount,
-        leave_management: leaveManagement,
-        employee_management: employeeManagement,
-        tax_brackets: taxBrackets,
-        tax_jurisdictions: taxJurisdictions,
-        user_scenarios: userScenarios,
-        reports,
+        ...columnPermissions,
+        action_permissions: actions,
         updated_at: new Date().toISOString(),
       })
       .select()
@@ -5060,9 +5169,11 @@ router.put("/api/users/:userId/permissions", async (req, res) => {
         taxBrackets: data.tax_brackets,
         taxJurisdictions: data.tax_jurisdictions,
         userScenarios: data.user_scenarios,
+        actions: getActionPermissions(data),
       },
     });
-  } catch {
+  } catch (error) {
+    console.error("Permission update error:", error);
     return res.status(500).json({ message: "Unable to update permissions" });
   }
 });

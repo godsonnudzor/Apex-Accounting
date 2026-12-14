@@ -56,11 +56,75 @@ function AuthProvider({ children }) {
     if (typeof value === "string") return value.trim().toLowerCase() === "true";
     return Boolean(value);
   };
+  const permissionKeys = [
+    "dashboard",
+    "writeCheque",
+    "payroll",
+    "bills",
+    "invoice",
+    "departments",
+    "employeeManagement",
+    "taxBrackets",
+    "taxJurisdictions",
+    "userScenarios",
+    "salaries",
+    "leaveManagement",
+    "groupAccount",
+    "reports",
+  ];
+  const legacyActionPolicy = {
+    dashboard: ["view"],
+    payroll: ["view"],
+    employeeManagement: ["view"],
+    salaries: ["view", "create"],
+    leaveManagement: ["view", "create"],
+    groupAccount: ["view", "create"],
+    reports: ["view"],
+  };
+  const viewOnlyPermissions = new Set(["dashboard", "reports"]);
+  const allAdminActions = () =>
+    Object.fromEntries(
+      permissionKeys.map((key) => [
+        key,
+        {
+          view: true,
+          create: !viewOnlyPermissions.has(key),
+          update: !viewOnlyPermissions.has(key),
+          delete: !viewOnlyPermissions.has(key),
+        },
+      ]),
+    );
+  const actionsForPermissions = (permissions) =>
+    Object.fromEntries(
+      permissionKeys.map((key) => {
+        const enabled = Boolean(permissions[key]);
+        const allowedActions = legacyActionPolicy[key] || [
+          "view",
+          "create",
+          "update",
+          "delete",
+        ];
+        return [
+          key,
+          {
+            view: enabled,
+            create: enabled && allowedActions.includes("create"),
+            update: enabled && allowedActions.includes("update"),
+            delete: enabled && allowedActions.includes("delete"),
+          },
+        ];
+      }),
+    );
 
   const getPermissions = (employee = user) => {
-    if (String(employee?.role).toLowerCase() === "admin") return { dashboard: true, writeCheque: true, bills: true, invoice: true, payroll: true, departments: true, employeeManagement: true, taxBrackets: true, taxJurisdictions: true, userScenarios: true, salaries: true, leaveManagement: true, reports: true, groupAccount: true };
+    if (String(employee?.role).toLowerCase() === "admin") {
+      const permissions = Object.fromEntries(
+        permissionKeys.map((key) => [key, true]),
+      );
+      return { ...permissions, actions: allAdminActions() };
+    }
     const permissions = employee?.permissions || {};
-    return {
+    const normalized = {
       dashboard: asBoolean(permissions.dashboard),
       writeCheque: asBoolean(permissions.writeCheque ?? permissions.write_cheque),
       bills: asBoolean(permissions.bills),
@@ -76,6 +140,10 @@ function AuthProvider({ children }) {
       reports: asBoolean(permissions.reports),
       groupAccount: asBoolean(permissions.groupAccount ?? permissions.groupAccounts ?? permissions.GroupAccount ?? permissions.group_accounts ?? permissions.group_account),
     };
+    return {
+      ...normalized,
+      actions: permissions.actions || actionsForPermissions(normalized),
+    };
   };
   const updatePermissions = async (userId, nextPermissions) => {
     const response = await fetch(getApiUrl(`/api/users/${userId}/permissions`), {
@@ -88,7 +156,8 @@ function AuthProvider({ children }) {
     if (!response.ok) throw new Error(result.message || "Unable to update permissions");
     return result.permissions;
   };
-  const hasPermission = (permission) => Boolean(getPermissions(user)[permission]);
+  const hasPermission = (permission, action = "view") =>
+    Boolean(getPermissions(user).actions?.[permission]?.[action]);
   return (
     <AuthContext.Provider value={{ user,
     loading,

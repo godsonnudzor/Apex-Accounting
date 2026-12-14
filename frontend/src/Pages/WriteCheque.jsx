@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import "../App.css";
-import { getApiUrl, readApiResponse } from "../context/auth";
+import { getApiUrl, readApiResponse, useAuth } from "../context/auth";
 
 const today = new Date().toISOString().slice(0, 10);
 const formatMoney = (value) => `GHC ${Number(value || 0).toFixed(2)}`;
@@ -67,7 +67,12 @@ const numberWords = (amount) => {
 function WriteCheque() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { hasPermission } = useAuth();
   const editingEntryId = location.state?.entryId || null;
+  const canSave = hasPermission(
+    "writeCheque",
+    editingEntryId ? "update" : "create",
+  );
   const [editingEntryLoading, setEditingEntryLoading] = useState(Boolean(editingEntryId));
   const [transaction, setTransaction] = useState({
     type: "cheque",
@@ -423,7 +428,7 @@ function WriteCheque() {
             Find
           </button>
           <button onClick={clearTransaction} disabled={Boolean(editingEntryId)}>New</button>
-          <button onClick={() => save()} disabled={editingEntryLoading || Boolean(editingEntryId && !editingEntry)}>{editingEntryId ? "Update" : "Save"}</button>
+          <button onClick={() => save()} disabled={!canSave || editingEntryLoading || Boolean(editingEntryId && !editingEntry)}>{editingEntryId ? "Update" : "Save"}</button>
           <button onClick={clearTransaction} disabled={Boolean(editingEntryId)}>Delete</button>
           <button onClick={() => notify("Transaction memorized")}>
             Memorise
@@ -688,11 +693,11 @@ function WriteCheque() {
               <input defaultValue="1" aria-label="Exchange rate" /> GHC
             </span>
             <div>
-              <button onClick={() => save(true)} disabled={editingEntryLoading || Boolean(editingEntryId && !editingEntry)}>
+              <button onClick={() => save(true)} disabled={!canSave || editingEntryLoading || Boolean(editingEntryId && !editingEntry)}>
                 {editingEntry ? "Update & Close" : "Save & Close"}
               </button>
               {!editingEntry ? (
-                <button className="cheque-primary" onClick={() => save(true)}>
+                <button className="cheque-primary" onClick={() => save(true)} disabled={!canSave}>
                   Save &amp; New
                 </button>
               ) : null}

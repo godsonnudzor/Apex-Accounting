@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import "../App.css";
-import { getApiUrl, readApiResponse } from "../context/auth";
+import { getApiUrl, readApiResponse, useAuth } from "../context/auth";
 
 const emptyLine = () => ({ quantity: 1, item: "", description: "", rate: 0, incomeAccountId: "" });
 const today = () => new Date().toISOString().slice(0, 10);
@@ -10,6 +10,7 @@ const nextInvoiceNumber = () => `INV-${Date.now()}`;
 function Invoice() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { hasPermission } = useAuth();
   const [invoice, setInvoice] = useState({
     customerId: String(location.state?.customerId || ""),
     taxDate: today(),
@@ -29,6 +30,7 @@ function Invoice() {
   const [status, setStatus] = useState("");
   const [saving, setSaving] = useState(false);
   const [savedInvoiceId, setSavedInvoiceId] = useState(null);
+  const canCreateInvoice = hasPermission("invoice", "create");
 
   useEffect(() => {
     const loadInvoiceLookups = async () => {
@@ -235,7 +237,7 @@ function Invoice() {
           <button onClick={() => notify("New invoice started")}>
             ▣ <span>New</span>
           </button>
-          <button onClick={() => saveInvoice()} disabled={saving || Boolean(savedInvoiceId)}>
+          <button onClick={() => saveInvoice()} disabled={!canCreateInvoice || saving || Boolean(savedInvoiceId)}>
             ▤ <span>{saving ? "Saving..." : savedInvoiceId ? "Saved" : "Save"}</span>
           </button>
           <button onClick={clearInvoice}>
@@ -477,14 +479,14 @@ function Invoice() {
             <button
               className="save-close"
               onClick={() => saveInvoice("close")}
-              disabled={saving}
+              disabled={!canCreateInvoice || saving}
             >
               Save &amp; Close
             </button>
             <button
               className="save-new"
               onClick={() => saveInvoice("new")}
-              disabled={saving}
+              disabled={!canCreateInvoice || saving}
             >
               Save &amp; New
             </button>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { getApiUrl, readApiResponse } from "../context/auth";
+import { getApiUrl, readApiResponse, useAuth } from "../context/auth";
 
 const today = new Date().toISOString().slice(0, 10);
 const emptyLine = () => ({
@@ -28,6 +28,7 @@ const apiResult = async (response, fallback) => {
 
 function Deposit() {
   const navigate = useNavigate();
+  const { hasPermission } = useAuth();
   const [searchParams] = useSearchParams();
   const showingHistory = searchParams.get("view") === "history";
   const [parties, setParties] = useState({
@@ -562,10 +563,10 @@ function Deposit() {
         <footer className="deposit-footer">
           <p>Posting creates a balanced journal entry.</p>
           <div>
-            <button type="submit" className="deposit-save" disabled={saving || loading}>
+            <button type="submit" className="deposit-save" disabled={!hasPermission("writeCheque", "create") || saving || loading}>
               {saving ? "Saving…" : "Save & Close"}
             </button>
-            <button type="button" className="deposit-save primary" onClick={(event) => saveDeposit(event, true)} disabled={saving || loading}>
+            <button type="button" className="deposit-save primary" onClick={(event) => saveDeposit(event, true)} disabled={!hasPermission("writeCheque", "create") || saving || loading}>
               Save &amp; New
             </button>
             <button type="button" className="deposit-revert" onClick={resetDeposit} disabled={saving}>

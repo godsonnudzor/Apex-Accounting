@@ -60,7 +60,9 @@ const Employees = () => {
             onChange={(event) => setSearch(event.target.value)}
             className="w-full rounded border border-slate-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-teal-500 sm:w-80"
           />
-          <Link to="/employees/add" className="rounded bg-teal-500 px-4 py-2 text-center text-white hover:bg-teal-600">Add employee</Link>
+          {hasPermission("employeeManagement", "create") && (
+            <Link to="/employees/add" className="rounded bg-teal-500 px-4 py-2 text-center text-white hover:bg-teal-600">Add employee</Link>
+          )}
           {hasPermission("salaries") && (
             <Link to="/employees/payroll" className="rounded border border-teal-600 px-4 py-2 text-center font-medium text-teal-700 hover:bg-teal-50">Monthly payroll</Link>
           )}
@@ -96,12 +98,14 @@ const Employees = () => {
                   </span>
                 </td>
                 <td className="border-b border-slate-100 px-4 py-4 text-right">
-                  <Link
-                    to={`/employees/${employee.id}`}
-                    className="font-medium text-teal-700 hover:text-teal-900"
-                  >
-                    Edit
-                  </Link>
+                  {hasPermission("employeeManagement", "update") ? (
+                    <Link
+                      to={`/employees/${employee.id}`}
+                      className="font-medium text-teal-700 hover:text-teal-900"
+                    >
+                      Edit
+                    </Link>
+                  ) : null}
                 </td>
               </tr>
             ))
