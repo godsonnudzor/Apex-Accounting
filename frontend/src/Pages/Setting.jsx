@@ -70,9 +70,44 @@ const permissionLabels = [
     description: "Manage group account settings",
   },
   { key: "reports", label: "Reports", description: "Open financial reports" },
+  { key: "bankReconciliation", label: "Bank reconciliation", description: "Reconcile bank statements" },
+  { key: "makeDeposit", label: "Make deposit", description: "Create accounting deposits" },
+  { key: "depositHistory", label: "Deposit history", description: "View posted deposit history" },
+  { key: "journalEntries", label: "Journal entries", description: "View and manage journal entries" },
+  { key: "balanceSheet", label: "Balance sheet", description: "View the balance sheet report" },
+  { key: "profitAndLoss", label: "Profit & Loss", description: "View the profit and loss report" },
+  { key: "assets", label: "Fixed assets", description: "Manage fixed assets and depreciation" },
+  { key: "suppliers", label: "Supplier records", description: "Manage supplier records" },
+  { key: "customers", label: "Customer records", description: "Manage customer records" },
+  { key: "supplierBills", label: "Supplier bills", description: "Create and manage supplier bills" },
+  { key: "customerInvoices", label: "Customer invoices", description: "Create and manage customer invoices" },
+  { key: "supplierPayments", label: "Supplier payments", description: "Pay suppliers and view payment records" },
+  { key: "customerReceipts", label: "Customer receipts", description: "Receive and manage customer payments" },
+  { key: "ledgerAccounts", label: "Ledger accounts", description: "Manage chart of accounts and cash/bank accounts" },
+  { key: "auditTrail", label: "Audit trail", description: "View accounting audit history" },
+  { key: "payrollLiabilities", label: "Payroll liabilities", description: "View payroll liability records" },
+  { key: "employeePayroll", label: "Employee payroll register", description: "View employee payroll register" },
+  { key: "cashBankAccounts", label: "Cash and bank accounts", description: "View cash and bank account balances" },
+  { key: "companySettings", label: "Company settings", description: "View company profile settings" },
+  { key: "taxAnalyzer", label: "Tax analyzer", description: "Use tax analysis tools" },
+  { key: "supplierAging", label: "Supplier aging", description: "View supplier aging reports" },
+  { key: "customerAging", label: "Customer aging", description: "View customer aging reports" },
 ];
 const permissionActions = ["view", "create", "update", "delete"];
-const viewOnlyPermissions = new Set(["dashboard", "reports"]);
+const viewOnlyPermissions = new Set([
+  "dashboard",
+  "reports",
+  "depositHistory",
+  "balanceSheet",
+  "profitAndLoss",
+  "auditTrail",
+  "payrollLiabilities",
+  "employeePayroll",
+  "companySettings",
+  "taxAnalyzer",
+  "supplierAging",
+  "customerAging",
+]);
 const defaults = {
   dashboard: true,
   writeCheque: false,
@@ -102,15 +137,48 @@ const defaults = {
 };
 
 function Setting() {
-  const { user, getPermissions, updatePermissions } = useAuth();
+  const {
+    user,
+    getPermissions,
+    updatePermissions,
+    refreshUser,
+    selectCompany,
+  } = useAuth();
   const [employees, setEmployees] = useState([]);
   const [selectedId, setSelectedId] = useState("");
   const [savedPermissions, setSavedPermissions] = useState({});
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [companyProfile, setCompanyProfile] = useState({
+    name: user?.company?.name || "",
+    currency: user?.company?.currency || "GHS",
+    fiscalYearStartMonth: 1,
+  });
+  const [companySaving, setCompanySaving] = useState(false);
+  const [companyMessage, setCompanyMessage] = useState("");
+  const [newCompanyName, setNewCompanyName] = useState("");
+  const [memberEmail, setMemberEmail] = useState("");
 
   useEffect(() => {
+    let active = true;
+    setSavedPermissions({});
+    setSelectedId("");
+    fetch(getApiUrl("/api/company"), { credentials: "include" })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok)
+          throw new Error(result.message || "Unable to load company settings");
+        if (!active) return;
+        setCompanyProfile({
+          name: result.company.name,
+          currency: result.company.currency || "GHS",
+          fiscalYearStartMonth: result.company.fiscal_year_start_month || 1,
+        });
+      })
+      .catch((loadError) => {
+        if (active) setError(loadError.message);
+      });
     fetch(getApiUrl("/api/users"), { credentials: "include" })
       .then(async (response) => {
         const result = await response.json();
@@ -119,11 +187,17 @@ function Setting() {
         return Array.isArray(result) ? result : result.users || [];
       })
       .then((result) => {
+        if (!active) return;
         setEmployees(result);
         if (result[0]) setSelectedId(String(result[0].id));
       })
-      .catch((loadError) => setError(loadError.message));
-  }, []);
+      .catch((loadError) => {
+        if (active) setError(loadError.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.companyId]);
 
   if (user && user.role !== "admin")
     return <Navigate to="/EmployeeDashboard" replace />;
@@ -134,6 +208,87 @@ function Setting() {
   const selectedPermissions = selectedEmployee
     ? savedPermissions[selectedEmployee.id] || getPermissions(selectedEmployee)
     : defaults;
+
+  const saveCompanyProfile = async (event) => {
+    event.preventDefault();
+    setError("");
+    setCompanySaving(true);
+    try {
+      const response = await fetch(getApiUrl("/api/company"), {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(companyProfile),
+      });
+      const result = await response.json();
+      if (!response.ok)
+        throw new Error(result.message || "Unable to save company settings");
+      await refreshUser();
+      setCompanyMessage("Company settings saved");
+      window.setTimeout(() => setCompanyMessage(""), 2200);
+    } catch (saveError) {
+      setError(saveError.message);
+    } finally {
+      setCompanySaving(false);
+    }
+  };
+
+  const createCompany = async (event) => {
+    event.preventDefault();
+    setError("");
+    try {
+      const response = await fetch(getApiUrl("/api/companies"), {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newCompanyName }),
+      });
+      const result = await response.json();
+      if (!response.ok)
+        throw new Error(result.message || "Unable to create company");
+      setNewCompanyName("");
+      await refreshUser();
+    } catch (createError) {
+      setError(createError.message);
+    }
+  };
+
+  const addCompanyMember = async (event) => {
+    event.preventDefault();
+    setError("");
+    try {
+      const response = await fetch(getApiUrl("/api/company/members"), {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: memberEmail }),
+      });
+      const result = await response.json();
+      if (!response.ok)
+        throw new Error(result.message || "Unable to add company member");
+      const usersResponse = await fetch(getApiUrl("/api/users"), {
+        credentials: "include",
+      });
+      const usersResult = await usersResponse.json();
+      if (!usersResponse.ok)
+        throw new Error(usersResult.message || "Member added but user list could not be refreshed");
+      const nextEmployees = usersResult.users || [];
+      setEmployees(nextEmployees);
+      setSelectedId(String(result.member.id));
+      setMemberEmail("");
+    } catch (addError) {
+      setError(addError.message);
+    }
+  };
+
+  const switchCompany = async (companyId) => {
+    setError("");
+    try {
+      await selectCompany(companyId);
+    } catch (switchError) {
+      setError(switchError.message);
+    }
+  };
 
   const savePermissions = async (next) => {
     if (!selectedEmployee || selectedEmployee.role === "admin" || saving) return;
@@ -199,6 +354,116 @@ function Setting() {
           {error}
         </div>
       ) : null}
+      <section className="settings-content company-settings-panel">
+        <div className="settings-section-title">
+          <div>
+            <h2>Company profile</h2>
+            <p>This profile is scoped to the currently selected company.</p>
+          </div>
+          {user?.companies?.length > 1 ? (
+            <label>
+              Active company
+              <select
+                value={user.companyId}
+                onChange={(event) => switchCompany(event.target.value)}
+              >
+                {user.companies.map((company) => (
+                  <option value={company.id} key={company.id}>
+                    {company.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+        </div>
+        <form className="company-profile-form" onSubmit={saveCompanyProfile}>
+          <label>
+            Company name
+            <input
+              value={companyProfile.name}
+              onChange={(event) =>
+                setCompanyProfile((current) => ({
+                  ...current,
+                  name: event.target.value,
+                }))
+              }
+              maxLength={150}
+              required
+              disabled={user?.role !== "admin" || companySaving}
+            />
+          </label>
+          <label>
+            Currency
+            <input
+              value={companyProfile.currency}
+              onChange={(event) =>
+                setCompanyProfile((current) => ({
+                  ...current,
+                  currency: event.target.value.toUpperCase(),
+                }))
+              }
+              maxLength={3}
+              required
+              disabled={user?.role !== "admin" || companySaving}
+            />
+          </label>
+          <label>
+            Fiscal year starts
+            <select
+              value={companyProfile.fiscalYearStartMonth}
+              onChange={(event) =>
+                setCompanyProfile((current) => ({
+                  ...current,
+                  fiscalYearStartMonth: Number(event.target.value),
+                }))
+              }
+              disabled={user?.role !== "admin" || companySaving}
+            >
+              {Array.from({ length: 12 }, (_, index) => (
+                <option key={index + 1} value={index + 1}>
+                  {new Date(2020, index, 1).toLocaleString(undefined, {
+                    month: "long",
+                  })}
+                </option>
+              ))}
+            </select>
+          </label>
+          {user?.role === "admin" ? (
+            <button type="submit" disabled={companySaving}>
+              {companySaving ? "Saving..." : "Save company"}
+            </button>
+          ) : null}
+        </form>
+        {user?.role === "admin" ? (
+          <form className="company-profile-form" onSubmit={createCompany}>
+            <label>
+              Add another company
+              <input
+                value={newCompanyName}
+                onChange={(event) => setNewCompanyName(event.target.value)}
+                maxLength={150}
+                required
+              />
+            </label>
+            <button type="submit">Create company</button>
+          </form>
+        ) : null}
+        {user?.role === "admin" ? (
+          <form className="company-profile-form" onSubmit={addCompanyMember}>
+            <label>
+              Add existing account to this company
+              <input
+                type="email"
+                value={memberEmail}
+                onChange={(event) => setMemberEmail(event.target.value)}
+                required
+              />
+            </label>
+            <button type="submit">Add member</button>
+          </form>
+        ) : null}
+        {companyMessage ? <p role="status">{companyMessage}</p> : null}
+      </section>
       <div className="settings-layout">
         <aside className="settings-people">
           <div className="settings-panel-heading">

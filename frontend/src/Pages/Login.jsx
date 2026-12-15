@@ -34,6 +34,14 @@ const Login = () => {
         navigate("/invoice");
       } else if (permissions.writeCheque) {
         navigate("/write-cheque");
+      } else if (permissions.assets) {
+        navigate("/asset-registry");
+      } else if (permissions.bankReconciliation) {
+        navigate("/bank-reconciliation");
+      } else if (permissions.profitAndLoss) {
+        navigate("/financial-reports/profit-loss");
+      } else if (permissions.balanceSheet) {
+        navigate("/financial-reports/balance-sheet");
       } else if (permissions.payroll) {
         navigate("/PayrollDashboard");
       } else if (permissions.departments) {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getApiUrl } from "../context/auth";
 import QuickReport from "../components/QuickReport";
+import ReportDropdown from "../components/ReportDropdown";
 
 const money = (value) => `GHC ${Number(value || 0).toFixed(2)}`;
 
@@ -9,6 +10,12 @@ const REPORT_TITLES = {
   "balance-sheet": "Balance Sheet",
   "supplier-aging": "Supplier Aging",
   "customer-aging": "Customer Aging",
+};
+const reportPaths = {
+  "profit-loss": "/financial-reports/profit-loss",
+  "balance-sheet": "/financial-reports/balance-sheet",
+  "supplier-aging": "/suppliers/aging",
+  "customer-aging": "/customers/aging",
 };
 
 const FinancialReports = ({ reportType = "profit-loss" }) => {
@@ -29,8 +36,8 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
     setError("");
 
     const url = isAging
-      ? getApiUrl("/api/reports/aging")
-      : `${getApiUrl("/api/reports/financial")}?year=${year}`;
+      ? `${getApiUrl("/api/reports/aging")}?type=${reportType}`
+      : `${getApiUrl("/api/reports/financial")}?year=${year}&type=${reportType}`;
 
     fetch(url, { credentials: "include" })
       .then(async (response) => {
@@ -98,6 +105,7 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
       const params = new URLSearchParams({
         account: `${account.code} - ${account.name}`,
         year: "all",
+        report: reportType,
       });
       const response = await fetch(
         `${getApiUrl("/api/reports/financial/details")}?${params}`,
@@ -131,17 +139,20 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
                   : `Detailed statement for ${year}, based on posted journal entries.`}
               </p>
             </div>
-            <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
-              Year
-              <input
-                className="w-24 rounded border border-slate-300 bg-white px-3 py-2"
-                type="number"
-                min="2000"
-                max="2100"
-                value={year}
-                onChange={(event) => setYear(event.target.value)}
-              />
-            </label>
+            <div className="flex flex-wrap items-end gap-3">
+              <ReportDropdown currentPath={reportPaths[reportType]} />
+              <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+                Year
+                <input
+                  className="w-24 rounded border border-slate-300 bg-white px-3 py-2"
+                  type="number"
+                  min="2000"
+                  max="2100"
+                  value={year}
+                  onChange={(event) => setYear(event.target.value)}
+                />
+              </label>
+            </div>
           </div>
           {error ? (
             <p className="mb-4 rounded bg-red-50 px-4 py-3 text-red-700" role="alert">
@@ -352,16 +363,19 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
   return (
     <main className="min-h-screen bg-slate-100 p-4 md:p-8">
       <div className="mx-auto max-w-7xl">
-        <div className="mb-6">
-          <p className="text-sm font-semibold uppercase tracking-wider text-teal-600">
-            {isAging ? (reportType === "supplier-aging" ? "Suppliers" : "Customers") : "Reports"}
-          </p>
-          <h1 className="mt-1 text-3xl font-bold text-slate-900">{reportTitle}</h1>
-          <p className="mt-2 text-sm text-slate-500">
-            {isAging
-              ? "Outstanding balances grouped by days since each bill or invoice date."
-              : `Financial statement for ${year}, based on posted journal entries.`}
-          </p>
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-sm font-semibold uppercase tracking-wider text-teal-600">
+              {isAging ? (reportType === "supplier-aging" ? "Suppliers" : "Customers") : "Reports"}
+            </p>
+            <h1 className="mt-1 text-3xl font-bold text-slate-900">{reportTitle}</h1>
+            <p className="mt-2 text-sm text-slate-500">
+              {isAging
+                ? "Outstanding balances grouped by days since each bill or invoice date."
+                : `Financial statement for ${year}, based on posted journal entries.`}
+            </p>
+          </div>
+          <ReportDropdown currentPath={reportPaths[reportType]} />
         </div>
         {error ? (
           <p className="mb-4 rounded bg-red-50 px-4 py-3 text-red-700" role="alert">

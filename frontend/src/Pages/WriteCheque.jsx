@@ -219,31 +219,16 @@ function WriteCheque() {
     }
     let cancelled = false;
     setHistoryLoading(true);
+    const query = new URLSearchParams({ payee: transaction.payee.trim() });
     fetch(
-      `${getApiUrl("/api/journal")}?limit=100`,
+      `${getApiUrl("/api/payments/history")}?${query}`,
       { credentials: "include" },
     )
       .then((response) =>
         readApiResult(response, "Unable to load payment history"),
       )
       .then((result) => {
-        const payee = transaction.payee.trim().toLowerCase();
-        const payments = (result.entries || [])
-          .flatMap((entry) =>
-            (entry.payment_records || [])
-              .filter(
-                (payment) =>
-                  payment.payee?.trim().toLowerCase() === payee,
-              )
-              .map((payment) => ({
-                id: payment.id,
-                payment_type: payment.payment_type,
-                payment_date: entry.entry_date,
-                amount: payment.amount,
-              })),
-          )
-          .slice(0, 20);
-        if (!cancelled) setPaymentHistory(payments);
+        if (!cancelled) setPaymentHistory(result.payments || []);
       })
       .catch((loadError) => {
         if (!cancelled) notify(loadError.message);

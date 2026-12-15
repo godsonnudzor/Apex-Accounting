@@ -69,6 +69,28 @@ function AuthProvider({ children }) {
     "userScenarios",
     "salaries",
     "leaveManagement",
+    "bankReconciliation",
+    "makeDeposit",
+    "depositHistory",
+    "journalEntries",
+    "balanceSheet",
+    "profitAndLoss",
+    "assets",
+    "suppliers",
+    "customers",
+    "supplierBills",
+    "customerInvoices",
+    "supplierPayments",
+    "customerReceipts",
+    "ledgerAccounts",
+    "auditTrail",
+    "payrollLiabilities",
+    "employeePayroll",
+    "cashBankAccounts",
+    "companySettings",
+    "taxAnalyzer",
+    "supplierAging",
+    "customerAging",
     "groupAccount",
     "reports",
   ];
@@ -81,7 +103,20 @@ function AuthProvider({ children }) {
     groupAccount: ["view", "create"],
     reports: ["view"],
   };
-  const viewOnlyPermissions = new Set(["dashboard", "reports"]);
+  const viewOnlyPermissions = new Set([
+    "dashboard",
+    "reports",
+    "depositHistory",
+    "balanceSheet",
+    "profitAndLoss",
+    "auditTrail",
+    "payrollLiabilities",
+    "employeePayroll",
+    "companySettings",
+    "taxAnalyzer",
+    "supplierAging",
+    "customerAging",
+  ]);
   const allAdminActions = () =>
     Object.fromEntries(
       permissionKeys.map((key) => [
@@ -138,6 +173,28 @@ function AuthProvider({ children }) {
       salaries: asBoolean(permissions.salaries),
       leaveManagement: asBoolean(permissions.leaveManagement ?? permissions.leave_management),
       reports: asBoolean(permissions.reports),
+      bankReconciliation: asBoolean(permissions.bankReconciliation ?? permissions.bank_reconciliation),
+      makeDeposit: asBoolean(permissions.makeDeposit ?? permissions.make_deposit),
+      depositHistory: asBoolean(permissions.depositHistory ?? permissions.deposit_history),
+      journalEntries: asBoolean(permissions.journalEntries ?? permissions.journal_entries),
+      balanceSheet: asBoolean(permissions.balanceSheet ?? permissions.balance_sheet),
+      profitAndLoss: asBoolean(permissions.profitAndLoss ?? permissions.profit_and_loss),
+      assets: asBoolean(permissions.assets ?? permissions.fixed_assets),
+      suppliers: asBoolean(permissions.suppliers ?? permissions.supplier_management),
+      customers: asBoolean(permissions.customers ?? permissions.customer_management),
+      supplierBills: asBoolean(permissions.supplierBills ?? permissions.supplier_bills),
+      customerInvoices: asBoolean(permissions.customerInvoices ?? permissions.customer_invoices),
+      supplierPayments: asBoolean(permissions.supplierPayments ?? permissions.supplier_payments),
+      customerReceipts: asBoolean(permissions.customerReceipts ?? permissions.customer_receipts),
+      ledgerAccounts: asBoolean(permissions.ledgerAccounts ?? permissions.ledger_accounts),
+      auditTrail: asBoolean(permissions.auditTrail ?? permissions.audit_trail),
+      payrollLiabilities: asBoolean(permissions.payrollLiabilities ?? permissions.payroll_liabilities),
+      employeePayroll: asBoolean(permissions.employeePayroll ?? permissions.employee_payroll),
+      cashBankAccounts: asBoolean(permissions.cashBankAccounts ?? permissions.cash_bank_accounts),
+      companySettings: asBoolean(permissions.companySettings ?? permissions.company_settings),
+      taxAnalyzer: asBoolean(permissions.taxAnalyzer ?? permissions.tax_analyzer),
+      supplierAging: asBoolean(permissions.supplierAging ?? permissions.supplier_aging),
+      customerAging: asBoolean(permissions.customerAging ?? permissions.customer_aging),
       groupAccount: asBoolean(permissions.groupAccount ?? permissions.groupAccounts ?? permissions.GroupAccount ?? permissions.group_accounts ?? permissions.group_account),
     };
     return {
@@ -156,6 +213,21 @@ function AuthProvider({ children }) {
     if (!response.ok) throw new Error(result.message || "Unable to update permissions");
     return result.permissions;
   };
+  const selectCompany = async (companyId) => {
+    const response = await fetch(getApiUrl("/api/companies/select"), {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ companyId }),
+    });
+    const result = await readApiResponse(response);
+    if (!response.ok) throw new Error(result.message || "Unable to switch company");
+    await refreshUser();
+  };
+  useEffect(() => {
+    if (!user?.company?.name) return;
+    document.title = `${user.company.name} | Apex ERP`;
+  }, [user?.company?.name]);
   const hasPermission = (permission, action = "view") =>
     Boolean(getPermissions(user).actions?.[permission]?.[action]);
   return (
@@ -166,6 +238,7 @@ function AuthProvider({ children }) {
     getPermissions,
     refreshUser,
     updatePermissions,
+    selectCompany,
     hasPermission,
     }}>
       {children}

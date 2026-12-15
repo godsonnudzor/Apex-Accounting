@@ -132,7 +132,7 @@ function CashFlowChart({ data }) {
 function Admin() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, hasPermission } = useAuth();
+  const { user, hasPermission, selectCompany } = useAuth();
   const [range, setRange] = useState("6 months");
   const [darkMode, setDarkMode] = useState(false);
   const [message, setMessage] = useState("");
@@ -162,9 +162,18 @@ function Admin() {
     .toUpperCase();
   const isAdmin = String(user?.role).toLowerCase() === "admin";
   const role = isAdmin ? "Administrator" : "Employee";
-  const canViewFinancialReports =
-    isAdmin || hasPermission("reports") || hasPermission("writeCheque");
-  const canViewTransactions = isAdmin || hasPermission("writeCheque");
+  const canViewProfitAndLoss = isAdmin || hasPermission("profitAndLoss");
+  const canViewSupplierAging = isAdmin || hasPermission("supplierAging");
+  const canViewCustomerAging = isAdmin || hasPermission("customerAging");
+  const canViewAging = canViewSupplierAging || canViewCustomerAging;
+  const canViewTransactions = isAdmin || hasPermission("journalEntries");
+  const handleCompanyChange = async (event) => {
+    try {
+      await selectCompany(event.target.value);
+    } catch (error) {
+      setMessage(error.message);
+    }
+  };
   useEffect(() => {
     setOpenedDocuments(readOpenedDocuments(user?.id));
   }, [user?.id]);
@@ -172,19 +181,24 @@ function Admin() {
     let active = true;
     const reportRequests = [];
 
-    if (canViewFinancialReports) {
-      reportRequests.push(
-        [
-          "report",
-          `/api/reports/financial?year=${new Date().getFullYear()}`,
-          "Unable to load dashboard financial data",
-        ],
-        [
-          "aging",
-          "/api/reports/aging",
-          "Unable to load dashboard aging data",
-        ],
-      );
+    if (canViewProfitAndLoss)
+      reportRequests.push([
+        "report",
+        `/api/reports/financial?year=${new Date().getFullYear()}&type=profit-loss`,
+        "Unable to load dashboard financial data",
+      ]);
+    if (canViewAging) {
+      const agingType =
+        canViewSupplierAging && canViewCustomerAging
+          ? "all"
+          : canViewSupplierAging
+            ? "supplier-aging"
+            : "customer-aging";
+      reportRequests.push([
+        "aging",
+        `/api/reports/aging?type=${agingType}`,
+        "Unable to load dashboard aging data",
+      ]);
     }
     if (canViewTransactions) {
       reportRequests.push([
@@ -200,8 +214,8 @@ function Admin() {
     setDashboardReportError("");
     setDashboardAgingError("");
     setDashboardTransactionsError("");
-    setDashboardReportLoading(canViewFinancialReports);
-    setDashboardAgingLoading(canViewFinancialReports);
+    setDashboardReportLoading(canViewProfitAndLoss);
+    setDashboardAgingLoading(canViewAging);
     setDashboardTransactionsLoading(canViewTransactions);
 
     if (!reportRequests.length) {
@@ -251,7 +265,14 @@ function Admin() {
     return () => {
       active = false;
     };
-  }, [canViewFinancialReports, canViewTransactions, user?.id]);
+  }, [
+    canViewAging,
+    canViewCustomerAging,
+    canViewProfitAndLoss,
+    canViewSupplierAging,
+    canViewTransactions,
+    user?.id,
+  ]);
 
   const reportMonths = dashboardReport?.months || [];
   const monthlyProfitLoss = dashboardReport?.monthlyProfitLoss || [];
@@ -580,7 +601,24 @@ function Admin() {
       <section className="content" id="overview">
         <header className="topbar">
           <div className="mobile-brand">
-            <span className="brand-mark">A</span>Apex
+            <span className="brand-mark">A</span>
+            <span>{user?.company?.name || "Apex ERP"}</span>
+          </div>
+          <div className="topbar-company">
+            <strong>{user?.company?.name || "Apex ERP"}</strong>
+            {user?.companies?.length > 1 ? (
+              <select
+                aria-label="Active company"
+                value={user.companyId}
+                onChange={handleCompanyChange}
+              >
+                {user.companies.map((company) => (
+                  <option value={company.id} key={company.id}>
+                    {company.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
           </div>
           <div className="topbar-actions">
             <button
@@ -638,7 +676,7 @@ function Admin() {
             ↻ <span>Reconcile bank</span>
           </button>
         </div>}
-        {canViewFinancialReports && <section className="metric-grid" aria-label="Financial health">
+        {canViewProfitAndLoss && <section className="metric-grid" aria-label="Financial health">
           {metrics.map((metric) => (
             <article className="metric-card" key={metric.label}>
               <div className={`metric-icon ${metric.tone}`}>{metric.icon}</div>
@@ -657,7 +695,7 @@ function Admin() {
             </article>
           ))}
         </section>}
-        {canViewFinancialReports && dashboardReportError ? (
+        {canViewProfitAndLoss && dashboardReportError ? (
           <p
             className="mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
             role="alert"
@@ -665,8 +703,8 @@ function Admin() {
             Live dashboard financial data could not be loaded: {dashboardReportError}
           </p>
         ) : null}
-        {(canViewFinancialReports || canViewTransactions || isAdmin) && <section className="dashboard-grid">
-          {canViewFinancialReports && <>
+        {(canViewProfitAndLoss || canViewAging || canViewTransactions || isAdmin) && <section className="dashboard-grid">
+          {canViewProfitAndLoss && <>
           <article className="panel cash-panel">
             <div className="panel-header">
               <div>
@@ -816,7 +854,7 @@ function Admin() {
             )}
           </article>
           )}
-          {canViewFinancialReports && (
+          {canViewCustomerAging && (
           <article className="panel aging-panel">
             <div className="panel-header">
               <div>
@@ -824,7 +862,7 @@ function Admin() {
                 <p>Open customer invoices by age</p>
                 <p>Payment allocations are not included yet.</p>
               </div>
-              {(isAdmin || hasPermission("invoice") || hasPermission("bills")) && (
+              {canViewCustomerAging && (
                 <Link className="text-button" to="/customers/aging">
                   View report <span>→</span>
                 </Link>

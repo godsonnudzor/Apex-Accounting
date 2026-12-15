@@ -8,10 +8,11 @@ const MENU = [
   {
     label: "File",
     items: [
-      { label: "Chart of Accounts", href: "/chart-of-accounts", permissions: ["writeCheque"] },
-      { label: "Create Ledger Account", href: "/ledger-accounts/new", permissions: ["writeCheque"] },
-      { label: "Journal Entries", href: "/journal", permissions: ["writeCheque"] },
-      { label: "Audit Trail", href: "/audit-trail", permissions: ["writeCheque"] },
+      { label: "Chart of Accounts", href: "/chart-of-accounts", permissions: ["ledgerAccounts"] },
+      { label: "Create Ledger Account", href: "/ledger-accounts/new", permissions: ["ledgerAccounts"] },
+      { label: "Journal Entries", href: "/journal", permissions: ["journalEntries"] },
+      { label: "Audit Trail", href: "/audit-trail", permissions: ["auditTrail"] },
+      { label: "Asset Register", href: "/asset-registry", permissions: ["assets"] },
       { label: "Group Ledgers", href: "/GroupAccount", permissions: ["groupAccount"] },
        { label: "Tax analyzer", href: "/tax-analyzer", permissions: ["taxJurisdictions", "userScenarios"] },
       { label: "Tax brackets", href: "/tax-analyzer/brackets", permissions: ["taxBrackets"] },
@@ -20,30 +21,30 @@ const MENU = [
   {
     label: "Suppliers",
     items: [
-      { label: "Center", href: "/suppliersCenter", permissions: ["writeCheque", "bills", "invoice"] },
-      { label: "Creation", href: "/suppliers", permissions: ["writeCheque", "bills", "invoice"] },
-      { label: "Bills", href: "/bill", permissions: ["bills"] },
-      { label: "Pay Supplier", href: "/supplier-payments", permissions: ["bills", "writeCheque"] },
-      { label: "Supplier Aging", href: "/suppliers/aging", permissions: ["bills", "writeCheque"] },
+      { label: "Center", href: "/suppliersCenter", allPermissions: ["suppliers", "supplierBills"] },
+      { label: "Creation", href: "/suppliers", permissions: ["suppliers"] },
+      { label: "Bills", href: "/bill", permissions: ["supplierBills"] },
+      { label: "Pay Supplier", href: "/supplier-payments", permissions: ["supplierPayments"] },
+      { label: "Supplier Aging", href: "/suppliers/aging", permissions: ["supplierAging"] },
     ],
   },
   {
     label: "Customers",
     items: [
-      { label: "Center", href: "/customersCenter", permissions: ["invoice", "bills"] },
-      { label: "Customer Creation", href: "/customers", permissions: ["invoice", "bills"] },
-      { label: "Invoices", href: "/invoices", permissions: ["invoice", "bills"] },
-      { label: "Receive Payment", href: "/receipts", permissions: ["invoice", "bills"] },
-      { label: "Customer Aging", href: "/customers/aging", permissions: ["invoice", "bills"] },
+      { label: "Center", href: "/customersCenter", allPermissions: ["customers", "customerInvoices"] },
+      { label: "Customer Creation", href: "/customers", permissions: ["customers"] },
+      { label: "Invoices", href: "/invoices", permissions: ["customerInvoices"] },
+      { label: "Receive Payment", href: "/receipts", permissions: ["customerReceipts"] },
+      { label: "Customer Aging", href: "/customers/aging", permissions: ["customerAging"] },
     ],
   },
   {
     label: "Banking",
     items: [
-      { label: "Bank Reconciliation", href: "/bank-reconciliation", permissions: ["writeCheque"] },
+      { label: "Bank Reconciliation", href: "/bank-reconciliation", permissions: ["bankReconciliation"] },
       { label: "Write Cheque", href: "/write-cheque", permissions: ["writeCheque"] },
-      { label: "Make Deposit", href: "/deposits", permissions: ["writeCheque"] },
-      { label: "Deposit History", href: "/deposits?view=history", permissions: ["writeCheque"] },
+      { label: "Make Deposit", href: "/deposits", permissions: ["makeDeposit"] },
+      { label: "Deposit History", href: "/deposits?view=history", permissions: ["depositHistory"] },
     ],
   },
   {
@@ -60,8 +61,9 @@ const MENU = [
   {
     label: "Reports",
     items: [
-      { label: "Profit & Loss", href: "/financial-reports/profit-loss", permissions: ["reports", "writeCheque"] },
-      { label: "Balance Sheet", href: "/financial-reports/balance-sheet", permissions: ["reports", "writeCheque"] },
+      { label: "Profit & Loss", href: "/financial-reports/profit-loss", permissions: ["profitAndLoss"] },
+      { label: "Balance Sheet", href: "/financial-reports/balance-sheet", permissions: ["balanceSheet"] },
+      { label: "Fixed Asset Register", href: "/asset-registry", permissions: ["assets"] },
     ],
   },
 
@@ -168,8 +170,11 @@ export default function DropdownMenu({ menu = MENU }) {
       return [];
     }
     if (!entry.items) return [entry];
-    const items = entry.items.filter(({ permissions }) =>
-      permissions.some((permission) => hasPermission(permission)),
+    const items = entry.items.filter(
+      ({ permissions = [], allPermissions = [] }) =>
+        (permissions.length === 0 ||
+          permissions.some((permission) => hasPermission(permission))) &&
+        allPermissions.every((permission) => hasPermission(permission)),
     );
     return items.length ? [{ ...entry, items }] : [];
   });

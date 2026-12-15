@@ -513,8 +513,23 @@ button {
 .topbar {
   height: 76px;
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
   align-items: center;
+}
+.topbar-company {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink);
+  font-weight: 700;
+}
+.topbar-company select {
+  max-width: 220px;
+  padding: 7px 10px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
 }
 .mobile-brand {
   display: none;
@@ -1186,6 +1201,9 @@ button {
   .topbar {
     height: 62px;
     justify-content: space-between;
+  }
+  .topbar-company {
+    display: none;
   }
   .mobile-brand {
     display: flex;

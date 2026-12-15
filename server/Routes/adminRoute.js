@@ -4,6 +4,8 @@ import jwt from "jsonwebtoken";
 import sql from "../db.js";
 import { supabase } from "../lib/supabaseClient.js";
 import { createUser } from "../controller/User.js";
+import { runWithCompany } from "../lib/companyContext.js";
+import assetRouter from "./assetRoute.js";
 
 const router = express.Router();
 
@@ -32,6 +34,28 @@ const permissionModules = [
   ["leaveManagement", "leave_management"],
   ["groupAccount", "group_accounts"],
   ["reports", "reports"],
+  ["bankReconciliation", "bank_reconciliation"],
+  ["makeDeposit", "make_deposit"],
+  ["depositHistory", "deposit_history"],
+  ["journalEntries", "journal_entries"],
+  ["balanceSheet", "balance_sheet"],
+  ["profitAndLoss", "profit_and_loss"],
+  ["assets", "fixed_assets"],
+  ["suppliers", "supplier_management"],
+  ["customers", "customer_management"],
+  ["supplierBills", "supplier_bills"],
+  ["customerInvoices", "customer_invoices"],
+  ["supplierPayments", "supplier_payments"],
+  ["customerReceipts", "customer_receipts"],
+  ["ledgerAccounts", "ledger_accounts"],
+  ["auditTrail", "audit_trail"],
+  ["payrollLiabilities", "payroll_liabilities"],
+  ["employeePayroll", "employee_payroll"],
+  ["cashBankAccounts", "cash_bank_accounts"],
+  ["companySettings", "company_settings"],
+  ["taxAnalyzer", "tax_analyzer"],
+  ["supplierAging", "supplier_aging"],
+  ["customerAging", "customer_aging"],
 ];
 const permissionActions = ["view", "create", "update", "delete"];
 const legacyActionPolicy = {
@@ -42,8 +66,31 @@ const legacyActionPolicy = {
   leaveManagement: ["view", "create"],
   groupAccount: ["view", "create"],
   reports: ["view"],
+  depositHistory: ["view"],
+  balanceSheet: ["view"],
+  profitAndLoss: ["view"],
+  auditTrail: ["view"],
+  payrollLiabilities: ["view"],
+  employeePayroll: ["view"],
+  companySettings: ["view"],
+  taxAnalyzer: ["view"],
+  supplierAging: ["view"],
+  customerAging: ["view"],
 };
-const viewOnlyModules = new Set(["dashboard", "reports"]);
+const viewOnlyModules = new Set([
+  "dashboard",
+  "reports",
+  "depositHistory",
+  "balanceSheet",
+  "profitAndLoss",
+  "auditTrail",
+  "payrollLiabilities",
+  "employeePayroll",
+  "companySettings",
+  "taxAnalyzer",
+  "supplierAging",
+  "customerAging",
+]);
 const getLegacyActions = (key, enabled) =>
   Object.fromEntries(
     permissionActions.map((action) => [
@@ -119,7 +166,7 @@ const authenticate = (req) => {
 const canUsePermission = async (req, permission, action = actionForMethod(req.method)) => {
   const currentUser = authenticate(req);
   if (!currentUser) return { currentUser: null, allowed: false };
-  if (String(currentUser.role).toLowerCase() === "admin")
+  if (String(req.companyRole || currentUser.role).toLowerCase() === "admin")
     return { currentUser, allowed: true };
   const permissions = Array.isArray(permission) ? permission : [permission];
   if (permissions.some((name) => !permissionModules.some(([, column]) => column === name))) {
@@ -150,24 +197,45 @@ const hasUserPermission = async (req) => {
   return allowed;
 };
 
-const readPermissions = async (userId, role) => {
+const getUserCompanies = async (userId) => {
+  const { data, error } = await supabase
+    .from("company_memberships")
+    .select("company_id, role, companies(id, name, currency)")
+    .eq("user_id", userId)
+    .eq("is_active", true);
+  if (error) throw error;
+  return (data || [])
+    .filter((membership) => membership.companies)
+    .map(({ company_id, role, companies }) => ({
+      id: company_id,
+      role,
+      ...companies,
+    }));
+};
+
+const setAuthCookie = (res, user, company) => {
+  const token = jwt.sign(
+    {
+      id: user.id,
+      email: user.email,
+      role: company.role,
+      companyId: company.id,
+    },
+    process.env.JWT_SECRET || "secret_key_jwt",
+    { expiresIn: "1d" },
+  );
+  res.cookie("token", token, {
+    httpOnly: true,
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+    secure: process.env.NODE_ENV === "production",
+  });
+};
+
+const readPermissions = async (userId, role, companyId) => {
   if (String(role).toLowerCase() === "admin") {
-    const permissions = {
-      dashboard: true,
-      writeCheque: true,
-      bills: true,
-      invoice: true,
-      payroll: true,
-      departments: true,
-      employeeManagement: true,
-      taxBrackets: true,
-      taxJurisdictions: true,
-      userScenarios: true,
-      salaries: true,
-      leaveManagement: true,
-      reports: true,
-      groupAccount: true,
-    };
+    const permissions = Object.fromEntries(
+      permissionModules.map(([key]) => [key, true]),
+    );
     permissions.actions = Object.fromEntries(
       permissionModules.map(([key]) => [
         key,
@@ -184,31 +252,284 @@ const readPermissions = async (userId, role) => {
   const { data, error } = await supabase
     .from("employee_permissions")
     .select(
-      "dashboard, write_cheque, bills, invoice, payroll, employee_management, tax_brackets, tax_jurisdictions, user_scenarios, departments, salaries, leave_management, reports, group_accounts, action_permissions",
+      `${permissionModules.map(([, column]) => column).join(",")}, action_permissions`,
     )
+    .eq("company_id", companyId)
     .eq("user_id", userId)
     .maybeSingle();
   if (error) {
     console.error("Permission lookup error:", error.message);
+    throw error;
   }
   return {
-    dashboard: data?.dashboard ?? true,
-    writeCheque: data?.write_cheque ?? false,
-    bills: data?.bills ?? false,
-    invoice: data?.invoice ?? false,
-    payroll: data?.payroll ?? false,
-    employeeManagement: data?.employee_management ?? false,
-    taxBrackets: data?.tax_brackets ?? false,
-    taxJurisdictions: data?.tax_jurisdictions ?? false,
-    userScenarios: data?.user_scenarios ?? false,
-    departments: data?.departments ?? false,
-    salaries: data?.salaries ?? false,
-    leaveManagement: data?.leave_management ?? false,
-    reports: data?.reports ?? false,
-    groupAccount: data?.group_accounts ?? false,
+    ...Object.fromEntries(
+      permissionModules.map(([key, column]) => [
+        key,
+        data?.[column] ?? key === "dashboard",
+      ]),
+    ),
     actions: getActionPermissions(data || { dashboard: true }),
   };
 };
+
+const companyIndependentPaths = new Set([
+  "/api/login",
+  "/login",
+  "/admin/api/login",
+  "/api/signup",
+  "/api/me",
+  "/api/companies",
+  "/api/companies/select",
+]);
+
+router.use(async (req, res, next) => {
+  const currentUser = authenticate(req);
+  if (!currentUser || companyIndependentPaths.has(req.path)) {
+    next();
+    return;
+  }
+
+  const companyId = currentUser.companyId;
+  if (!companyId) {
+    res.status(403).json({ message: "Select a company to continue" });
+    return;
+  }
+
+  try {
+    const { data: membership, error } = await supabase
+      .from("company_memberships")
+      .select("role")
+      .eq("company_id", companyId)
+      .eq("user_id", currentUser.id)
+      .eq("is_active", true)
+      .maybeSingle();
+    if (error) throw error;
+    if (!membership) {
+      res.status(403).json({ message: "You are not a member of this company" });
+      return;
+    }
+
+    req.companyId = companyId;
+    req.companyRole = membership.role;
+    runWithCompany(companyId, next);
+  } catch (error) {
+    console.error("Company membership validation error:", error);
+    res.status(500).json({ message: "Unable to validate company access" });
+  }
+});
+
+router.use(assetRouter);
+
+router.get("/api/companies", async (req, res) => {
+  const currentUser = authenticate(req);
+  if (!currentUser)
+    return res.status(401).json({ message: "Authentication required" });
+  try {
+    return res.json({ companies: await getUserCompanies(currentUser.id) });
+  } catch (error) {
+    console.error("Company list error:", error);
+    return res.status(500).json({ message: "Unable to load companies" });
+  }
+});
+
+router.post("/api/companies", async (req, res) => {
+  const currentUser = authenticate(req);
+  if (!currentUser)
+    return res.status(401).json({ message: "Authentication required" });
+  const name = String(req.body?.name || "").trim();
+  if (!name || name.length > 150)
+    return res.status(400).json({ message: "Company name is required (max 150 characters)" });
+  if (!currentUser.companyId)
+    return res.status(403).json({ message: "Select a company to continue" });
+
+  try {
+    const { data: membership, error: activeMembershipError } = await supabase
+      .from("company_memberships")
+      .select("role")
+      .eq("company_id", currentUser.companyId)
+      .eq("user_id", currentUser.id)
+      .eq("is_active", true)
+      .maybeSingle();
+    if (activeMembershipError) throw activeMembershipError;
+    if (membership?.role !== "admin")
+      return res.status(403).json({ message: "Company administrator access required" });
+    const { data: company, error } = await supabase
+      .from("companies")
+      .insert({ name, created_by: currentUser.id })
+      .select("id, name, currency, fiscal_year_start_month")
+      .single();
+    if (error) throw error;
+    const { error: membershipError } = await supabase
+      .from("company_memberships")
+      .insert({
+        company_id: company.id,
+        user_id: currentUser.id,
+        role: "admin",
+      });
+    if (membershipError) {
+      const { error: cleanupError } = await supabase
+        .from("companies")
+        .delete()
+        .eq("id", company.id);
+      if (cleanupError) {
+        console.error("Unable to clean up company after membership failure:", cleanupError);
+      }
+      throw membershipError;
+    }
+
+    const selectedCompany = { ...company, role: "admin" };
+    setAuthCookie(res, currentUser, selectedCompany);
+    return res.status(201).json({ company: selectedCompany });
+  } catch (error) {
+    console.error("Company creation error:", error);
+    return res.status(500).json({ message: "Unable to create company" });
+  }
+});
+
+router.post("/api/companies/select", async (req, res) => {
+  const currentUser = authenticate(req);
+  if (!currentUser)
+    return res.status(401).json({ message: "Authentication required" });
+  const companyId = String(req.body?.companyId || "");
+  if (!/^[0-9a-f-]{36}$/i.test(companyId))
+    return res.status(400).json({ message: "Select a valid company" });
+
+  try {
+    const { data: membership, error } = await supabase
+      .from("company_memberships")
+      .select("role, companies(id, name, currency, fiscal_year_start_month)")
+      .eq("company_id", companyId)
+      .eq("user_id", currentUser.id)
+      .eq("is_active", true)
+      .maybeSingle();
+    if (error) throw error;
+    if (!membership?.companies)
+      return res.status(403).json({ message: "You are not a member of this company" });
+
+    const company = { ...membership.companies, role: membership.role };
+    setAuthCookie(res, currentUser, company);
+    return res.json({ company });
+  } catch (error) {
+    console.error("Company selection error:", error);
+    return res.status(500).json({ message: "Unable to select company" });
+  }
+});
+
+router.get("/api/company", async (req, res) => {
+  const currentUser = authenticate(req);
+  if (!currentUser)
+    return res.status(401).json({ message: "Authentication required" });
+  try {
+    const { allowed } = await canUsePermission(req, "company_settings");
+    if (!allowed)
+      return res.status(403).json({ message: "Company settings permission required" });
+    const { data, error } = await supabase
+      .from("companies")
+      .select("id, name, currency, fiscal_year_start_month")
+      .eq("id", req.companyId)
+      .single();
+    if (error) throw error;
+    return res.json({ company: data });
+  } catch (error) {
+    console.error("Company settings lookup error:", error);
+    return res.status(500).json({ message: "Unable to load company settings" });
+  }
+});
+
+router.put("/api/company", async (req, res) => {
+  const currentUser = authenticate(req);
+  if (!currentUser)
+    return res.status(401).json({ message: "Authentication required" });
+  if (req.companyRole !== "admin")
+    return res.status(403).json({ message: "Company administrator access required" });
+
+  const name = String(req.body?.name || "").trim();
+  const currency = String(req.body?.currency || "").trim().toUpperCase();
+  const fiscalYearStartMonth = Number(req.body?.fiscalYearStartMonth);
+  if (
+    !name ||
+    name.length > 150 ||
+    !/^[A-Z]{3}$/.test(currency) ||
+    !Number.isInteger(fiscalYearStartMonth) ||
+    fiscalYearStartMonth < 1 ||
+    fiscalYearStartMonth > 12
+  ) {
+    return res.status(400).json({ message: "Enter a company name, three-letter currency, and fiscal year start month from 1 to 12" });
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("companies")
+      .update({
+        name,
+        currency,
+        fiscal_year_start_month: fiscalYearStartMonth,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", req.companyId)
+      .select("id, name, currency, fiscal_year_start_month")
+      .single();
+    if (error) throw error;
+    return res.json({ company: data });
+  } catch (error) {
+    console.error("Company settings update error:", error);
+    return res.status(500).json({ message: "Unable to update company settings" });
+  }
+});
+
+router.post("/api/company/members", async (req, res) => {
+  const currentUser = authenticate(req);
+  if (!currentUser)
+    return res.status(401).json({ message: "Authentication required" });
+  if (req.companyRole !== "admin")
+    return res.status(403).json({ message: "Company administrator access required" });
+  const email = normalizeEmail(req.body?.email);
+  if (!email || email.length > 254)
+    return res.status(400).json({ message: "Enter a valid user email address" });
+
+  try {
+    const { data: user, error: userError } = await supabase
+      .from("users")
+      .select("id, name, email")
+      .ilike("email", email)
+      .maybeSingle();
+    if (userError) throw userError;
+    if (!user)
+      return res.status(404).json({ message: "Create an account for this email before adding it to the company" });
+
+    const { error: membershipError } = await supabase
+      .from("company_memberships")
+      .insert({
+        company_id: req.companyId,
+        user_id: user.id,
+        role: "employee",
+      });
+    if (membershipError?.code === "23505")
+      return res.status(409).json({ message: "This user is already a company member" });
+    if (membershipError) throw membershipError;
+
+    const { error: permissionError } = await supabase
+      .from("employee_permissions")
+      .upsert({ user_id: user.id, dashboard: true });
+    if (permissionError) {
+      const { error: cleanupError } = await supabase
+        .from("company_memberships")
+        .delete()
+        .eq("company_id", req.companyId)
+        .eq("user_id", user.id);
+      if (cleanupError)
+        console.error("Company membership cleanup error:", cleanupError);
+      throw permissionError;
+    }
+
+    return res.status(201).json({
+      member: { ...user, role: "employee" },
+    });
+  } catch (error) {
+    console.error("Company member creation error:", error);
+    return res.status(500).json({ message: "Unable to add company member" });
+  }
+});
 
 const handleLogin = async (req, res) => {
   try {
@@ -278,19 +599,24 @@ const handleLogin = async (req, res) => {
         .json({ loginStatus: false, Error: "Wrong Email or Password" });
     }
 
-    const token = jwt.sign(
-      { role: admin.role || "admin", email: admin.email, id: admin.id },
-      process.env.JWT_SECRET || "secret_key_jwt",
-      { expiresIn: "1d" },
-    );
+    const companies = await getUserCompanies(admin.id);
+    const activeCompany =
+      companies.find((company) => company.id === admin.companyId) ||
+      companies.find((company) => company.role === "admin") ||
+      companies[0];
+    if (!activeCompany) {
+      return res.status(403).json({
+        loginStatus: false,
+        Error: "Your account is not a member of a company",
+      });
+    }
+    setAuthCookie(res, admin, activeCompany);
 
-    res.cookie("token", token, {
-      httpOnly: true,
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-      secure: process.env.NODE_ENV === "production",
+    return res.json({
+      loginStatus: true,
+      id: admin.id,
+      companyId: activeCompany.id,
     });
-
-    return res.json({ loginStatus: true, id: admin.id });
   } catch (error) {
     console.error("Admin login error:", error);
     const message = error?.message?.includes("password authentication failed")
@@ -317,6 +643,10 @@ router.post("/api/signup", async (req, res) => {
         .status(400)
         .json({ message: "Name, email, and password are required" });
     }
+    const companyName =
+      String(req.body?.companyName || "").trim() || `${name}'s company`;
+    if (companyName.length > 150)
+      return res.status(400).json({ message: "Company name must be 150 characters or fewer" });
 
     const { data: existingUsers, error: lookupError } = await supabase
       .from("users")
@@ -342,11 +672,49 @@ router.post("/api/signup", async (req, res) => {
     }
 
     const user = result.data?.[0];
+    if (!user?.id) {
+      return res.status(500).json({ message: "Account creation returned no user" });
+    }
+
+    let company;
+    try {
+      const { data, error: companyError } = await supabase
+        .from("companies")
+        .insert({ name: companyName, created_by: user.id })
+        .select("id")
+        .single();
+      if (companyError) throw companyError;
+      company = data;
+      const { error: membershipError } = await supabase
+        .from("company_memberships")
+        .insert({
+          company_id: company.id,
+          user_id: user.id,
+          role: "admin",
+        });
+      if (membershipError) throw membershipError;
+    } catch (companySetupError) {
+      if (company?.id) {
+        const { error: cleanupError } = await supabase
+          .from("companies")
+          .delete()
+          .eq("id", company.id);
+        if (cleanupError)
+          console.error("Signup company cleanup error:", cleanupError);
+      }
+      const { error: userCleanupError } = await supabase
+        .from("users")
+        .delete()
+        .eq("id", user.id);
+      if (userCleanupError)
+        console.error("Signup user cleanup error:", userCleanupError);
+      throw companySetupError;
+    }
+
     return res.status(201).json({
       message: "Account created successfully",
-      user: user
-        ? { id: user.id, name: user.name, email: user.email, role: user.role }
-        : null,
+      user: { id: user.id, name: user.name, email: user.email, role: "admin" },
+      companyId: company.id,
     });
   } catch (error) {
     console.error("Signup error:", error);
@@ -374,12 +742,22 @@ router.get("/api/me", async (req, res) => {
       .maybeSingle();
 
     if (!supabaseError && supabaseUser) {
+      const companies = await getUserCompanies(supabaseUser.id);
+      const company = companies.find((item) => item.id === decoded.companyId);
+      if (!company) {
+        return res.status(403).json({ message: "No active company membership" });
+      }
       return res.json({
         user: {
           ...supabaseUser,
+          role: company.role,
+          companyId: company.id,
+          company,
+          companies,
           permissions: await readPermissions(
             supabaseUser.id,
-            supabaseUser.role,
+            company.role,
+            company.id,
           ),
         },
       });
@@ -398,34 +776,72 @@ router.get("/api/me", async (req, res) => {
       return res.status(404).json({ message: "User not found" });
     }
 
+    const companies = await getUserCompanies(users[0].id);
+    const company = companies.find((item) => item.id === decoded.companyId);
+    if (!company)
+      return res.status(403).json({ message: "No active company membership" });
     return res.json({
       user: {
         ...users[0],
-        permissions: await readPermissions(users[0].id, users[0].role),
+        role: company.role,
+        companyId: company.id,
+        company,
+        companies,
+        permissions: await readPermissions(
+          users[0].id,
+          company.role,
+          company.id,
+        ),
       },
     });
   } catch (error) {
     console.error("Current user error:", error);
-    return res.status(401).json({ message: "Not authenticated" });
+    const invalidToken = [
+      "JsonWebTokenError",
+      "TokenExpiredError",
+      "NotBeforeError",
+    ].includes(error.name);
+    return res
+      .status(invalidToken ? 401 : 500)
+      .json({ message: invalidToken ? "Not authenticated" : "Unable to load current user" });
   }
 });
 
 router.get("/api/users", async (req, res) => {
   try {
     const currentUser = authenticate(req);
-    if (!currentUser || currentUser.role !== "admin")
+    if (!currentUser || req.companyRole !== "admin")
       return res.status(403).json({ message: "Admin access required" });
+    const { data: memberships, error: membershipError } = await supabase
+      .from("company_memberships")
+      .select("user_id, role")
+      .eq("company_id", currentUser.companyId)
+      .eq("is_active", true);
+    if (membershipError) throw membershipError;
+    const memberIds = (memberships || []).map((membership) => membership.user_id);
+    if (!memberIds.length) return res.json({ users: [] });
     const { data: users, error } = await supabase
       .from("users")
       .select("id, name, email, role")
+      .in("id", memberIds)
       .order("name");
     if (error)
       return res.status(500).json({ message: "Unable to load employees" });
     const result = await Promise.all(
-      users.map(async (employee) => ({
-        ...employee,
-        permissions: await readPermissions(employee.id, employee.role),
-      })),
+      users.map(async (employee) => {
+        const membership = memberships.find(
+          (item) => Number(item.user_id) === Number(employee.id),
+        );
+        return {
+          ...employee,
+          role: membership?.role || "employee",
+          permissions: await readPermissions(
+            employee.id,
+            membership?.role,
+            currentUser.companyId,
+          ),
+        };
+      }),
     );
     return res.status(200).json({ users: result });
   } catch (error) {
@@ -443,7 +859,13 @@ router.get("/api/employees", async (req, res) => {
   try {
     const { currentUser, allowed } = await canUsePermission(
       req,
-      ["employee_management", "salaries", "write_cheque"],
+      [
+        "employee_management",
+        "salaries",
+        "write_cheque",
+        "employee_payroll",
+        "make_deposit",
+      ],
     );
     if (!currentUser)
       return res.status(401).json({ message: "Authentication required" });
@@ -509,12 +931,16 @@ router.get("/api/employees", async (req, res) => {
 
 router.get("/api/payroll/overview", async (req, res) => {
   try {
-    const { currentUser, allowed } = await canUsePermission(req, "payroll");
+    const { currentUser, allowed } = await canUsePermission(req, [
+      "payroll",
+      "employee_payroll",
+    ]);
     if (!currentUser)
       return res.status(401).json({ message: "Authentication required" });
     if (!allowed)
       return res.status(403).json({ message: "Payroll permission required" });
-    const isAdmin = String(currentUser.role).toLowerCase() === "admin";
+    const isAdmin =
+      String(req.companyRole || currentUser.role).toLowerCase() === "admin";
 
     const leaveQuery = supabase
       .from("leave_applications")
@@ -915,6 +1341,14 @@ router.post("/api/employees", async (req, res) => {
       if (!result.success) throw result.error;
       user = result.data?.[0];
       if (!user) throw new Error("Employee account was not created");
+      const { error: membershipError } = await supabase
+        .from("company_memberships")
+        .insert({
+          company_id: currentUser.companyId,
+          user_id: user.id,
+          role: "employee",
+        });
+      if (membershipError) throw membershipError;
     }
 
     const { data: employee, error: employeeError } = await supabase
@@ -940,6 +1374,14 @@ router.post("/api/employees", async (req, res) => {
       .select()
       .single();
     if (employeeError) throw employeeError;
+    if (user?.id) {
+      const { error: permissionError } = await supabase
+        .from("employee_permissions")
+        .upsert({ user_id: user.id, dashboard: true })
+        .select("user_id")
+        .single();
+      if (permissionError) throw permissionError;
+    }
 
     return res
       .status(201)
@@ -966,7 +1408,7 @@ router.post("/api/employees", async (req, res) => {
 
 router.get("/api/payroll/liabilities", async (req, res) => {
   try {
-    const { currentUser, allowed } = await canUsePermission(req, "salaries");
+    const { currentUser, allowed } = await canUsePermission(req, "payroll_liabilities");
     if (!currentUser)
       return res.status(401).json({ message: "Authentication required" });
     if (!allowed)
@@ -1026,7 +1468,10 @@ router.get("/api/payroll/liabilities", async (req, res) => {
 
 router.get("/api/payroll/register", async (req, res) => {
   try {
-    const { currentUser, allowed } = await canUsePermission(req, "salaries");
+    const { currentUser, allowed } = await canUsePermission(req, [
+      "salaries",
+      "employee_payroll",
+    ]);
     if (!currentUser)
       return res.status(401).json({ message: "Authentication required" });
     if (!allowed)
@@ -1126,11 +1571,25 @@ const getJournalMutationErrorStatus = (error) => {
   return 500;
 };
 
+const permissionForJournalSource = (source) =>
+  ({
+    manual: "journal_entries",
+    cheque: "write_cheque",
+    cash: "write_cheque",
+    bank_transfer: "write_cheque",
+    receipt: "customer_receipts",
+    supplier_payment: "supplier_payments",
+    supplier_bill: "supplier_bills",
+    supplier_credit: "supplier_bills",
+    invoice: "customer_invoices",
+    payroll: "payroll_liabilities",
+  })[source] || "journal_entries";
+
 router.get("/api/ledger/accounts", async (req, res) => {
   try {
     if (req.query?.resource === "groups") {
       const { allowed } = await canUseAccounting(req, [
-        "write_cheque",
+        "ledger_accounts",
         "group_accounts",
       ]);
       if (!allowed)
@@ -1144,9 +1603,14 @@ router.get("/api/ledger/accounts", async (req, res) => {
     }
 
     const { allowed } = await canUseAccounting(req, [
+      "ledger_accounts",
+      "cash_bank_accounts",
+      "make_deposit",
+      "bank_reconciliation",
       "write_cheque",
-      "bills",
-      "invoice",
+      "journal_entries",
+      "supplier_bills",
+      "customer_invoices",
     ]);
     if (!allowed)
       return res.status(403).json({ message: "Ledger permission required" });
@@ -1194,7 +1658,7 @@ router.get("/api/ledger/accounts", async (req, res) => {
 
 const updatePayableControlAccount = async (req, res) => {
   try {
-    const { allowed } = await canUseAccounting(req, "write_cheque", "update");
+    const { allowed } = await canUseAccounting(req, "ledger_accounts", "update");
     if (!allowed)
       return res.status(403).json({ message: "Ledger permission required" });
 
@@ -1237,8 +1701,8 @@ router.post("/api/ledger/accounts", async (req, res) => {
     if (req.query?.resource === "groups") {
       const { allowed } = await canUseAccounting(req, [
         "group_accounts",
-        "write_cheque",
-      ]);
+        "ledger_accounts",
+      ], "create");
       if (!allowed)
         return res.status(403).json({ message: "Group ledger permission required" });
       const name = String(req.body?.name || "").trim();
@@ -1269,7 +1733,11 @@ router.post("/api/ledger/accounts", async (req, res) => {
 
     if (req.body?.accountId) return updatePayableControlAccount(req, res);
 
-    const { currentUser, allowed } = await canUseAccounting(req);
+    const { currentUser, allowed } = await canUseAccounting(
+      req,
+      "ledger_accounts",
+      "create",
+    );
     if (!allowed)
       return res.status(403).json({ message: "Ledger permission required" });
     const code = String(req.body?.code || "").trim();
@@ -1323,7 +1791,7 @@ router.post("/api/ledger/accounts", async (req, res) => {
 
 router.post("/api/cash-bank-accounts", async (req, res) => {
   try {
-    const { allowed } = await canUseAccounting(req);
+    const { allowed } = await canUseAccounting(req, "cash_bank_accounts", "create");
     if (!allowed)
       return res.status(403).json({ message: "Ledger permission required" });
 
@@ -1396,9 +1864,12 @@ router.post("/api/cash-bank-accounts", async (req, res) => {
 router.get("/api/cash-bank-accounts", async (req, res) => {
   try {
     const { allowed } = await canUseAccounting(req, [
+      "cash_bank_accounts",
+      "bank_reconciliation",
+      "make_deposit",
       "write_cheque",
-      "bills",
-      "invoice",
+      "supplier_payments",
+      "customer_receipts",
     ]);
     if (!allowed)
       return res.status(403).json({ message: "Ledger permission required" });
@@ -1443,7 +1914,7 @@ router.get("/api/cash-bank-accounts", async (req, res) => {
 
 router.get("/api/bank-reconciliations", async (req, res) => {
   try {
-    const { allowed } = await canUseAccounting(req);
+    const { allowed } = await canUseAccounting(req, "bank_reconciliation");
     if (!allowed)
       return res.status(403).json({ message: "Banking permission required" });
 
@@ -1540,7 +2011,11 @@ router.get("/api/bank-reconciliations", async (req, res) => {
 
 router.post("/api/bank-reconciliations", async (req, res) => {
   try {
-    const { currentUser, allowed } = await canUseAccounting(req);
+    const { currentUser, allowed } = await canUseAccounting(
+      req,
+      "bank_reconciliation",
+      "create",
+    );
     if (!allowed)
       return res.status(403).json({ message: "Banking permission required" });
 
@@ -1752,13 +2227,23 @@ const buildSupplierPayload = (body) => {
 router.get("/api/suppliers", async (req, res) => {
   try {
     const { allowed } = await canUseAccounting(req, [
+      "supplier_management",
+      "supplier_bills",
+      "supplier_payments",
+      "make_deposit",
       "write_cheque",
-      "bills",
-      "invoice",
     ]);
     if (!allowed)
       return res.status(403).json({ message: "Supplier permission required" });
-    let query = supabase.from("suppliers").select(supplierSelect);
+    const { allowed: canViewSupplierDetails } = await canUseAccounting(
+      req,
+      "supplier_management",
+    );
+    const supplierLookupSelect =
+      "id, name, company_name, first_name, last_name, email, main_email, currency, is_active, created_at";
+    let query = supabase
+      .from("suppliers")
+      .select(canViewSupplierDetails ? supplierSelect : supplierLookupSelect);
     if (req.query.includeInactive !== "true")
       query = query.eq("is_active", true);
     const { data, error } = await query.order("name");
@@ -1774,11 +2259,11 @@ router.get("/api/suppliers", async (req, res) => {
 
 router.post("/api/suppliers", async (req, res) => {
   try {
-    const { currentUser, allowed } = await canUseAccounting(req, [
-      "write_cheque",
-      "bills",
-      "invoice",
-    ]);
+    const { currentUser, allowed } = await canUseAccounting(
+      req,
+      "supplier_management",
+      "create",
+    );
     if (!allowed)
       return res.status(403).json({ message: "Supplier permission required" });
 
@@ -1829,11 +2314,11 @@ router.post("/api/suppliers", async (req, res) => {
 
 router.patch("/api/suppliers/:id", async (req, res) => {
   try {
-    const { allowed } = await canUseAccounting(req, [
-      "write_cheque",
-      "bills",
-      "invoice",
-    ]);
+    const { allowed } = await canUseAccounting(
+      req,
+      "supplier_management",
+      "update",
+    );
     if (!allowed)
       return res.status(403).json({ message: "Supplier permission required" });
     if (!/^\d+$/.test(String(req.params.id)))
@@ -2168,7 +2653,7 @@ const withSupplierBillBalances = async (bills) =>
 
 router.get("/api/supplier-bills", async (req, res) => {
   try {
-    const { allowed } = await canUseAccounting(req, ["bills", "write_cheque"]);
+    const { allowed } = await canUseAccounting(req, "supplier_bills");
     if (!allowed)
       return res
         .status(403)
@@ -2200,10 +2685,11 @@ router.post("/api/supplier-bills", async (req, res) => {
   try {
     if (req.body?.billId) return updateSupplierBill(req, res);
 
-    const { currentUser, allowed } = await canUseAccounting(req, [
-      "bills",
-      "write_cheque",
-    ]);
+    const { currentUser, allowed } = await canUseAccounting(
+      req,
+      "supplier_bills",
+      "create",
+    );
     if (!allowed)
       return res
         .status(403)
@@ -2414,10 +2900,11 @@ router.post("/api/supplier-bills", async (req, res) => {
 
 const updateSupplierBill = async (req, res) => {
   try {
-    const { currentUser, allowed } = await canUseAccounting(req, [
-      "bills",
-      "write_cheque",
-    ]);
+    const { currentUser, allowed } = await canUseAccounting(
+      req,
+      "supplier_bills",
+      "update",
+    );
     if (!allowed)
       return res
         .status(403)
@@ -2551,7 +3038,11 @@ router.patch("/api/supplier-bills/:billId", updateSupplierBill);
 
 router.patch("/api/supplier-bill-lines/:lineId", async (req, res) => {
   try {
-    const { allowed } = await canUseAccounting(req, ["bills", "write_cheque"]);
+    const { allowed } = await canUseAccounting(
+      req,
+      "supplier_bills",
+      "update",
+    );
     if (!allowed)
       return res
         .status(403)
@@ -2751,13 +3242,23 @@ const isCustomerValidationError = (message) =>
 router.get("/api/customers", async (req, res) => {
   try {
     const { allowed } = await canUseAccounting(req, [
+      "customer_management",
+      "customer_invoices",
+      "customer_receipts",
+      "make_deposit",
       "write_cheque",
-      "bills",
-      "invoice",
     ]);
     if (!allowed)
       return res.status(403).json({ message: "Customer permission required" });
-    let query = supabase.from("customers").select(customerProfileSelect);
+    const { allowed: canViewCustomerDetails } = await canUseAccounting(
+      req,
+      "customer_management",
+    );
+    const customerLookupSelect =
+      "id, name, company_name, first_name, last_name, email, main_email, currency, is_active, created_at";
+    let query = supabase
+      .from("customers")
+      .select(canViewCustomerDetails ? customerProfileSelect : customerLookupSelect);
     if (req.query.includeInactive !== "true")
       query = query.eq("is_active", true);
     const { data, error } = await query.order("name");
@@ -2773,10 +3274,11 @@ router.get("/api/customers", async (req, res) => {
 
 router.post("/api/customers", async (req, res) => {
   try {
-    const { currentUser, allowed } = await canUseAccounting(req, [
-      "invoice",
-      "bills",
-    ]);
+    const { currentUser, allowed } = await canUseAccounting(
+      req,
+      "customer_management",
+      "create",
+    );
     if (!allowed)
       return res.status(403).json({ message: "Invoice permission required" });
 
@@ -2821,7 +3323,11 @@ router.post("/api/customers", async (req, res) => {
 
 router.patch("/api/customers/:id", async (req, res) => {
   try {
-    const { allowed } = await canUseAccounting(req, ["invoice", "bills"]);
+    const { allowed } = await canUseAccounting(
+      req,
+      "customer_management",
+      "update",
+    );
     if (!allowed)
       return res.status(403).json({ message: "Invoice permission required" });
     if (!/^\d+$/.test(String(req.params.id)))
@@ -2899,7 +3405,7 @@ const formatCustomerInvoice = (invoice) => ({
 
 router.get("/api/customer-invoices", async (req, res) => {
   try {
-    const { allowed } = await canUseAccounting(req, ["invoice", "bills"]);
+    const { allowed } = await canUseAccounting(req, "customer_invoices");
     if (!allowed)
       return res.status(403).json({ message: "Invoice permission required" });
     let query = supabase
@@ -2930,10 +3436,11 @@ router.get("/api/customer-invoices", async (req, res) => {
 router.post("/api/customer-invoices", async (req, res) => {
   let createdInvoiceId = null;
   try {
-    const { currentUser, allowed } = await canUseAccounting(req, [
-      "invoice",
-      "bills",
-    ]);
+    const { currentUser, allowed } = await canUseAccounting(
+      req,
+      "customer_invoices",
+      "create",
+    );
     if (!allowed)
       return res.status(403).json({ message: "Invoice permission required" });
     const customerId = String(req.body?.customerId ?? "");
@@ -3165,7 +3672,7 @@ router.post("/api/customer-invoices", async (req, res) => {
 
 router.get("/api/deposits", async (req, res) => {
   try {
-    const { allowed } = await canUseAccounting(req);
+    const { allowed } = await canUseAccounting(req, "deposit_history");
     if (!allowed)
       return res.status(403).json({ message: "Deposit permission required" });
     const { data, error } = await supabase
@@ -3200,7 +3707,11 @@ router.get("/api/deposits", async (req, res) => {
 
 router.post("/api/deposits", async (req, res) => {
   try {
-    const { currentUser, allowed } = await canUseAccounting(req);
+    const { currentUser, allowed } = await canUseAccounting(
+      req,
+      "make_deposit",
+      "create",
+    );
     if (!allowed)
       return res.status(403).json({ message: "Deposit permission required" });
 
@@ -3363,7 +3874,12 @@ router.get("/api/payments/history", async (req, res) => {
 
 router.get("/api/reports/financial", async (req, res) => {
   try {
-    const { allowed } = await canUseAccounting(req, ["reports", "write_cheque"]);
+    const reportType = String(req.query?.type || "");
+    if (!["profit-loss", "balance-sheet"].includes(reportType))
+      return res.status(400).json({ message: "Select a valid financial report" });
+    const reportPermission =
+      reportType === "balance-sheet" ? "balance_sheet" : "profit_and_loss";
+    const { allowed } = await canUseAccounting(req, reportPermission);
     if (!allowed)
       return res.status(403).json({ message: "Report permission required" });
     const year = /^\d{4}$/.test(String(req.query?.year || ""))
@@ -3513,20 +4029,24 @@ router.get("/api/reports/financial", async (req, res) => {
         0,
       ),
     );
-    return res.json({
-      year,
-      profitLoss,
-      netProfit: profitLoss.reduce(
+    const result = { year };
+    if (reportType === "profit-loss") {
+      result.profitLoss = profitLoss;
+      result.netProfit = profitLoss.reduce(
         (sum, account) =>
           sum +
           (account.account_type === "income"
             ? account.balance
             : -account.balance),
         0,
-      ),
-      balanceSheet,
-      balanceSheetTotal: assetsTotal,
-      balanceSheetSummary: {
+      );
+      result.months = months;
+      result.monthlyProfitLoss = monthlyProfitLoss;
+      result.monthlyNetProfit = monthlyNetProfit;
+    } else {
+      result.balanceSheet = balanceSheet;
+      result.balanceSheetTotal = assetsTotal;
+      result.balanceSheetSummary = {
         assets: assetsTotal,
         liabilities: liabilitiesTotal,
         equityAccounts: equityAccountsTotal,
@@ -3534,12 +4054,11 @@ router.get("/api/reports/financial", async (req, res) => {
         totalEquity,
         liabilitiesAndEquity: liabilitiesAndEquityTotal,
         difference: balanceSheetDifference,
-      },
-      months,
-      monthlyProfitLoss,
-      monthlyBalanceSheet,
-      monthlyNetProfit,
-    });
+      };
+      result.months = months;
+      result.monthlyBalanceSheet = monthlyBalanceSheet;
+    }
+    return res.json(result);
   } catch (error) {
     console.error("Financial report lookup error:", error);
     return res
@@ -3550,13 +4069,19 @@ router.get("/api/reports/financial", async (req, res) => {
 
 router.get("/api/reports/financial/details", async (req, res) => {
   try {
-    const { allowed } = await canUseAccounting(req, ["reports", "write_cheque"]);
+    const report = String(req.query?.report || "").trim();
+    const permission =
+      report === "balance-sheet"
+        ? "balance_sheet"
+        : report === "profit-loss"
+          ? "profit_and_loss"
+          : "ledger_accounts";
+    const { allowed } = await canUseAccounting(req, permission);
     if (!allowed)
       return res.status(403).json({ message: "Report permission required" });
     const account = String(req.query?.account || "").trim();
     const partyType = String(req.query?.partyType || "").trim();
     const partyId = Number(req.query?.partyId);
-    const report = String(req.query?.report || "").trim();
     const allYears = req.query?.year === "all";
     const year = /^\d{4}$/.test(String(req.query?.year || ""))
       ? String(req.query.year)
@@ -3642,7 +4167,17 @@ router.get("/api/reports/financial/details", async (req, res) => {
 
 router.get("/api/reports/aging", async (req, res) => {
   try {
-    const { allowed } = await canUseAccounting(req, ["reports", "write_cheque"]);
+    const type = String(req.query?.type || "all");
+    if (!["all", "supplier-aging", "customer-aging"].includes(type))
+      return res.status(400).json({ message: "Select a valid aging report" });
+    const supplierAccess = await canUseAccounting(req, "supplier_aging");
+    const customerAccess = await canUseAccounting(req, "customer_aging");
+    const allowed =
+      type === "supplier-aging"
+        ? supplierAccess.allowed
+        : type === "customer-aging"
+          ? customerAccess.allowed
+          : supplierAccess.allowed || customerAccess.allowed;
     if (!allowed)
       return res.status(403).json({ message: "Report permission required" });
     const { data, error } = await supabase
@@ -3738,15 +4273,20 @@ router.get("/api/reports/aging", async (req, res) => {
       });
       customersById.set(String(customer.id), summary);
     }
-    return res.json({
-      suppliers: [...suppliersById.values()].filter(
-        (supplier) => supplier.total !== 0,
-      ),
-      customers: [...customersById.values()].filter(
-        (customer) => customer.total !== 0,
-      ),
+    const result = {
       message: "Outstanding balances include recorded receipts, payments, and supplier credits.",
-    });
+    };
+    if (type !== "customer-aging" && supplierAccess.allowed) {
+      result.suppliers = [...suppliersById.values()].filter(
+        (supplier) => supplier.total !== 0,
+      );
+    }
+    if (type !== "supplier-aging" && customerAccess.allowed) {
+      result.customers = [...customersById.values()].filter(
+        (customer) => customer.total !== 0,
+      );
+    }
+    return res.json(result);
   } catch (error) {
     console.error("Aging report lookup error:", error);
     return res
@@ -3772,7 +4312,7 @@ router.get(
       return res.status(400).json({ message: "Select a valid customer or supplier" });
     }
     const permission =
-      type === "receipt" ? ["invoice", "bills"] : ["bills", "write_cheque"];
+      type === "receipt" ? "customer_receipts" : "supplier_payments";
     const { allowed } = await canUseAccounting(req, permission);
     if (!allowed)
       return res.status(403).json({ message: "Settlement permission required" });
@@ -3838,10 +4378,12 @@ router.get(
 const createSettlement = async (req, res, settlementType) => {
   try {
     const permission =
-      settlementType === "receipt"
-        ? ["invoice", "bills"]
-        : ["bills", "write_cheque"];
-    const { currentUser, allowed } = await canUseAccounting(req, permission);
+      settlementType === "receipt" ? "customer_receipts" : "supplier_payments";
+    const { currentUser, allowed } = await canUseAccounting(
+      req,
+      permission,
+      "create",
+    );
     if (!allowed)
       return res.status(403).json({ message: "Settlement permission required" });
 
@@ -3965,7 +4507,7 @@ router.get("/api/leave-applications", async (req, res) => {
       "update",
     );
     if (
-      String(currentUser.role).toLowerCase() !== "admin" &&
+      String(req.companyRole || currentUser.role).toLowerCase() !== "admin" &&
       !canReview
     ) {
       query = query.eq("user_id", currentUser.id);
@@ -4092,9 +4634,35 @@ router.patch("/api/leave-applications", async (req, res) => {
 
 router.get("/api/journal/lookups", async (req, res) => {
   try {
-    const { allowed } = await canUseAccounting(req);
-    if (!allowed)
+    const [
+      journalAccess,
+      ledgerAccess,
+      supplierAccess,
+      supplierBillAccess,
+      customerAccess,
+      chequeAccess,
+    ] = await Promise.all(
+      [
+        "journal_entries",
+        "ledger_accounts",
+        "supplier_management",
+        "supplier_bills",
+        "customer_management",
+        "write_cheque",
+      ].map((permission) => canUseAccounting(req, permission)),
+    );
+    if (
+      ![
+        journalAccess,
+        ledgerAccess,
+        supplierAccess,
+        supplierBillAccess,
+        customerAccess,
+        chequeAccess,
+      ].some(({ allowed }) => allowed)
+    )
       return res.status(403).json({ message: "Journal permission required" });
+    const showAllParties = journalAccess.allowed || ledgerAccess.allowed;
 
     const [supplierResult, customerResult, employeeResult] = await Promise.all([
       supabase
@@ -4196,22 +4764,34 @@ router.get("/api/journal/lookups", async (req, res) => {
     }
 
     return res.json({
-      suppliers: (supplierResult.data || []).map((supplier) => ({
+      suppliers:
+        showAllParties ||
+        supplierAccess.allowed ||
+        supplierBillAccess.allowed ||
+        chequeAccess.allowed
+          ? (supplierResult.data || []).map((supplier) => ({
         ...supplier,
         balance: partyBalances[`supplier:${supplier.id}`] || 0,
-      })),
-      customers: (customerResult.data || []).map((customer) => ({
+      }))
+          : [],
+      customers:
+        showAllParties || customerAccess.allowed
+          ? (customerResult.data || []).map((customer) => ({
         ...customer,
         balance: partyBalances[`customer:${customer.id}`] || 0,
-      })),
-      employees: (employeeResult.data || []).map((employee) => ({
+      }))
+          : [],
+      employees:
+        showAllParties || chequeAccess.allowed
+          ? (employeeResult.data || []).map((employee) => ({
         id: employee.id,
         name:
           employee.users?.name ||
           `${employee.first_name} ${employee.last_name}`.trim(),
         is_active: true,
         balance: partyBalances[`employee:${employee.id}`] || 0,
-      })),
+      }))
+          : [],
     });
   } catch (error) {
     console.error("Journal party lookup error:", error);
@@ -4223,13 +4803,25 @@ router.get("/api/journal/lookups", async (req, res) => {
 
 router.get("/api/journal", async (req, res) => {
   try {
-    const { allowed } = await canUseAccounting(req);
-    if (!allowed)
-      return res.status(403).json({ message: "Journal permission required" });
     if (req.query?.id !== undefined) {
       const entryId = Number(req.query.id);
       if (!Number.isSafeInteger(entryId) || entryId < 1)
         return res.status(400).json({ message: "Invalid journal entry ID" });
+
+      const { data: entrySummary, error: summaryError } = await supabase
+        .from("journal_entries")
+        .select("source")
+        .eq("id", entryId)
+        .maybeSingle();
+      if (summaryError) throw summaryError;
+      if (!entrySummary)
+        return res.status(404).json({ message: "Journal entry not found" });
+      const { allowed } = await canUseAccounting(
+        req,
+        permissionForJournalSource(entrySummary.source),
+      );
+      if (!allowed)
+        return res.status(403).json({ message: "Transaction permission required" });
 
       const { data: entry, error: entryError } = await supabase
         .from("journal_entries")
@@ -4244,6 +4836,9 @@ router.get("/api/journal", async (req, res) => {
       return res.json({ entry });
     }
 
+    const { allowed } = await canUseAccounting(req, "journal_entries");
+    if (!allowed)
+      return res.status(403).json({ message: "Journal permission required" });
     const status = String(req.query?.status || "");
     if (status && !["draft", "posted"].includes(status)) {
       return res.status(400).json({ message: "Invalid journal status" });
@@ -4281,7 +4876,11 @@ router.get("/api/journal", async (req, res) => {
 
 router.post("/api/journal", async (req, res) => {
   try {
-    const { currentUser, allowed } = await canUseAccounting(req);
+    const { currentUser, allowed } = await canUseAccounting(
+      req,
+      "journal_entries",
+      "create",
+    );
     if (!allowed)
       return res.status(403).json({ message: "Journal permission required" });
     const entryDate = String(req.body?.entryDate || "").trim();
@@ -4431,10 +5030,24 @@ router.post("/api/journal", async (req, res) => {
 
 router.patch("/api/journal", async (req, res) => {
   try {
-    const { currentUser, allowed } = await canUseAccounting(req);
-    if (!allowed)
-      return res.status(403).json({ message: "Journal permission required" });
     const entryId = Number(req.query?.id);
+    if (!Number.isSafeInteger(entryId) || entryId < 1)
+      return res.status(400).json({ message: "Invalid journal entry ID" });
+    const { data: entrySummary, error: summaryError } = await supabase
+      .from("journal_entries")
+      .select("source")
+      .eq("id", entryId)
+      .maybeSingle();
+    if (summaryError) throw summaryError;
+    if (!entrySummary)
+      return res.status(404).json({ message: "Journal entry not found" });
+    const { currentUser, allowed } = await canUseAccounting(
+      req,
+      permissionForJournalSource(entrySummary.source),
+      "update",
+    );
+    if (!allowed)
+      return res.status(403).json({ message: "Transaction update permission required" });
     const entryDate = String(req.body?.entryDate || "").trim();
     const description = String(req.body?.description || "").trim();
     const reference = String(req.body?.reference || "").trim();
@@ -4447,8 +5060,6 @@ router.patch("/api/journal", async (req, res) => {
         ? req.body.payment
         : {};
     const parsedEntryDate = new Date(`${entryDate}T00:00:00.000Z`);
-    if (!Number.isSafeInteger(entryId) || entryId < 1)
-      return res.status(400).json({ message: "Invalid journal entry ID" });
     if (
       !/^\d{4}-\d{2}-\d{2}$/.test(entryDate) ||
       Number.isNaN(parsedEntryDate.getTime()) ||
@@ -4571,7 +5182,11 @@ router.patch("/api/journal", async (req, res) => {
 
 router.delete("/api/journal", async (req, res) => {
   try {
-    const { currentUser, allowed } = await canUseAccounting(req);
+    const { currentUser, allowed } = await canUseAccounting(
+      req,
+      "journal_entries",
+      "delete",
+    );
     if (!allowed)
       return res.status(403).json({ message: "Journal permission required" });
     const entryId = Number(req.query?.id);
@@ -4597,7 +5212,7 @@ router.delete("/api/journal", async (req, res) => {
 
 router.get("/api/audit-trail", async (req, res) => {
   try {
-    const { allowed } = await canUseAccounting(req);
+    const { allowed } = await canUseAccounting(req, "audit_trail");
     if (!allowed)
       return res.status(403).json({ message: "Audit trail permission required" });
     const { data, error } = await supabase
@@ -5081,11 +5696,21 @@ router.delete(["/api/departments/:id", "/api/departments"], async (req, res) => 
 router.put("/api/users/:userId/permissions", async (req, res) => {
   try {
     const currentUser = authenticate(req);
-    if (!currentUser || currentUser.role !== "admin")
+    if (!currentUser || req.companyRole !== "admin")
       return res.status(403).json({ message: "Admin access required" });
     const userId = Number(req.params.userId);
     if (!Number.isSafeInteger(userId) || userId < 1)
       return res.status(400).json({ message: "Invalid user ID" });
+    const { data: membership, error: membershipError } = await supabase
+      .from("company_memberships")
+      .select("user_id")
+      .eq("company_id", currentUser.companyId)
+      .eq("user_id", userId)
+      .eq("is_active", true)
+      .maybeSingle();
+    if (membershipError) throw membershipError;
+    if (!membership)
+      return res.status(404).json({ message: "Employee is not a member of this company" });
 
     const actions = {};
     for (const [key] of permissionModules) {
@@ -5155,20 +5780,9 @@ router.put("/api/users/:userId/permissions", async (req, res) => {
 
     return res.json({
       permissions: {
-        dashboard: data.dashboard,
-        writeCheque: data.write_cheque,
-        bills: data.bills,
-        invoice: data.invoice,
-        payroll: data.payroll,
-        reports: data.reports,
-        departments: data.departments,
-        salaries: data.salaries,
-        groupAccount: data.group_accounts,
-        leaveManagement: data.leave_management,
-        employeeManagement: data.employee_management,
-        taxBrackets: data.tax_brackets,
-        taxJurisdictions: data.tax_jurisdictions,
-        userScenarios: data.user_scenarios,
+        ...Object.fromEntries(
+          permissionModules.map(([key, column]) => [key, data[column]]),
+        ),
         actions: getActionPermissions(data),
       },
     });

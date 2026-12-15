@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { getApiUrl, readApiResponse, useAuth } from "../context/auth";
 
@@ -31,6 +31,7 @@ function Deposit() {
   const { hasPermission } = useAuth();
   const [searchParams] = useSearchParams();
   const showingHistory = searchParams.get("view") === "history";
+  const canViewDepositHistory = hasPermission("depositHistory");
   const [parties, setParties] = useState({
     suppliers: [],
     customers: [],
@@ -74,47 +75,53 @@ function Deposit() {
       `${depositTo?.code} - ${depositTo?.name}`,
   );
 
-  const loadHistory = async () => {
+  const loadHistory = useCallback(async () => {
+    if (!canViewDepositHistory) return;
     const response = await fetch(getApiUrl("/api/deposits"), {
       credentials: "include",
     });
     const result = await apiResult(response, "Unable to load deposit history");
     setHistory(result.deposits || []);
-  };
+  }, [canViewDepositHistory]);
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      fetch(getApiUrl("/api/ledger/accounts"), { credentials: "include" }).then(
-        (response) => apiResult(response, "Unable to load ledger accounts"),
-      ),
-      fetch(getApiUrl("/api/suppliers?includeInactive=true"), { credentials: "include" }).then(
-        (response) => apiResult(response, "Unable to load suppliers"),
-      ),
-      fetch(getApiUrl("/api/customers?includeInactive=true"), { credentials: "include" }).then(
-        (response) => apiResult(response, "Unable to load customers"),
-      ),
-      fetch(getApiUrl("/api/employees"), { credentials: "include" }).then(
-        (response) => apiResult(response, "Unable to load employees"),
-      ),
-      fetch(getApiUrl("/api/deposits"), { credentials: "include" }).then(
-        (response) => apiResult(response, "Unable to load deposit history"),
-      ),
-    ])
-      .then(([ledgerResult, supplierResult, customerResult, employeeResult, historyResult]) => {
-        if (!active) return;
-        const activeAssets = (ledgerResult.accounts || []).filter(
-          (account) => account.account_type === "asset",
-        );
-        setLedgerAccounts(ledgerResult.accounts || []);
-        setParties({
-          suppliers: supplierResult.suppliers || [],
-          customers: customerResult.customers || [],
-          employees: employeeResult.employees || [],
-        });
-        setHistory(historyResult.deposits || []);
-        setDepositToId(String(activeAssets[0]?.id || ""));
-      })
+    const loadPage = async () => {
+      if (showingHistory) {
+        await loadHistory();
+        return;
+      }
+
+      const [ledgerResult, supplierResult, customerResult, employeeResult] =
+        await Promise.all([
+          fetch(getApiUrl("/api/ledger/accounts"), { credentials: "include" }).then(
+            (response) => apiResult(response, "Unable to load ledger accounts"),
+          ),
+          fetch(getApiUrl("/api/suppliers?includeInactive=true"), { credentials: "include" }).then(
+            (response) => apiResult(response, "Unable to load suppliers"),
+          ),
+          fetch(getApiUrl("/api/customers?includeInactive=true"), { credentials: "include" }).then(
+            (response) => apiResult(response, "Unable to load customers"),
+          ),
+          fetch(getApiUrl("/api/employees"), { credentials: "include" }).then(
+            (response) => apiResult(response, "Unable to load employees"),
+          ),
+        ]);
+      if (!active) return;
+      const activeAssets = (ledgerResult.accounts || []).filter(
+        (account) => account.account_type === "asset",
+      );
+      setLedgerAccounts(ledgerResult.accounts || []);
+      setParties({
+        suppliers: supplierResult.suppliers || [],
+        customers: customerResult.customers || [],
+        employees: employeeResult.employees || [],
+      });
+      setDepositToId(String(activeAssets[0]?.id || ""));
+      if (canViewDepositHistory) await loadHistory();
+    };
+
+    loadPage()
       .catch((loadError) => {
         if (active) setError(loadError.message);
       })
@@ -124,7 +131,7 @@ function Deposit() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [showingHistory, canViewDepositHistory, loadHistory]);
 
   const updateLine = (index, field, value) => {
     setLines((current) =>
@@ -217,19 +224,24 @@ function Deposit() {
         }),
       });
       const result = await apiResult(response, "Unable to save deposit");
-      setNotice(`Deposit ${result.entryId} saved and posted.`);
-      if (startAnother) {
+      if (startAnother || !canViewDepositHistory) {
         resetDeposit();
-        setNotice(`Deposit ${result.entryId} saved. You can start another deposit.`);
+        setNotice(
+          startAnother
+            ? `Deposit ${result.entryId} saved. You can start another deposit.`
+            : `Deposit ${result.entryId} saved and posted.`,
+        );
       } else {
         navigate("/deposits?view=history", { replace: true });
       }
-      try {
-        await loadHistory();
-      } catch (historyError) {
-        setError(
-          `Deposit ${result.entryId} was posted, but history could not be refreshed: ${historyError.message}`,
-        );
+      if (canViewDepositHistory && startAnother) {
+        try {
+          await loadHistory();
+        } catch (historyError) {
+          setError(
+            `Deposit ${result.entryId} was posted, but history could not be refreshed: ${historyError.message}`,
+          );
+        }
       }
     } catch (saveError) {
       setError(saveError.message);
@@ -310,7 +322,9 @@ function Deposit() {
           </div>
         </div>
         <nav className="deposit-toolbar-links" aria-label="Deposit actions">
-          <Link to="/deposits?view=history">History</Link>
+          {canViewDepositHistory ? (
+            <Link to="/deposits?view=history">History</Link>
+          ) : null}
           <Link to="/journal">Journal</Link>
         </nav>
       </header>

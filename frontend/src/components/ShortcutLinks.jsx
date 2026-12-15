@@ -26,15 +26,41 @@ const ShortcutLinks = ({
     {
       label: "Customers",
       icon: "♙",
-      to: "/customersCenter",
-      visible: isAdmin || hasPermission("invoice") || hasPermission("bills"),
+      to: hasPermission("customers") && hasPermission("customerInvoices")
+        ? "/customersCenter"
+        : hasPermission("customers")
+          ? "/customers"
+        : hasPermission("customerInvoices")
+          ? "/invoices"
+          : hasPermission("customerReceipts")
+            ? "/receipts"
+            : "/customers/aging",
+      visible:
+        isAdmin ||
+        hasPermission("customers") ||
+        hasPermission("customerInvoices") ||
+        hasPermission("customerReceipts") ||
+        hasPermission("customerAging"),
       active: pathname.startsWith("/customers"),
     },
     {
       label: "Suppliers",
       icon: "▤",
-      to: "/suppliersCenter",
-      visible: isAdmin || hasPermission("invoice") || hasPermission("bills"),
+      to: hasPermission("suppliers") && hasPermission("supplierBills")
+        ? "/suppliersCenter"
+        : hasPermission("suppliers")
+          ? "/suppliers"
+        : hasPermission("supplierBills")
+          ? "/bill"
+          : hasPermission("supplierPayments")
+            ? "/supplier-payments"
+            : "/suppliers/aging",
+      visible:
+        isAdmin ||
+        hasPermission("suppliers") ||
+        hasPermission("supplierBills") ||
+        hasPermission("supplierPayments") ||
+        hasPermission("supplierAging"),
       active: pathname.startsWith("/suppliers"),
     },
     {
@@ -54,21 +80,49 @@ const ShortcutLinks = ({
     {
       label: "Online banking",
       icon: "▣",
-      to: "/write-cheque",
-      visible: isAdmin || hasPermission("writeCheque"),
+      to: hasPermission("writeCheque")
+        ? "/write-cheque"
+        : hasPermission("bankReconciliation")
+          ? "/bank-reconciliation"
+          : hasPermission("makeDeposit")
+            ? "/deposits"
+            : hasPermission("depositHistory")
+              ? "/deposits?view=history"
+              : hasPermission("journalEntries")
+                ? "/journal"
+                : "/asset-registry",
+      visible:
+        isAdmin ||
+        hasPermission("writeCheque") ||
+        hasPermission("bankReconciliation") ||
+        hasPermission("makeDeposit") ||
+        hasPermission("depositHistory") ||
+        hasPermission("journalEntries") ||
+        hasPermission("assets"),
       active: [
         "/write-cheque",
         "/deposits",
         "/journal",
         "/bank-reconciliation",
+        "/asset-registry",
       ].some((path) => pathname.startsWith(path)),
     },
     {
       label: "Reports",
       icon: "▥",
-      to: "/financial-reports/profit-loss",
+      to: hasPermission("profitAndLoss")
+        ? "/financial-reports/profit-loss"
+        : hasPermission("balanceSheet")
+          ? "/financial-reports/balance-sheet"
+          : hasPermission("supplierAging")
+            ? "/suppliers/aging"
+            : "/customers/aging",
       visible:
-        isAdmin || hasPermission("reports") || hasPermission("writeCheque"),
+        isAdmin ||
+        hasPermission("profitAndLoss") ||
+        hasPermission("balanceSheet") ||
+        hasPermission("supplierAging") ||
+        hasPermission("customerAging"),
       active: pathname.startsWith("/financial-reports"),
     },
   ];

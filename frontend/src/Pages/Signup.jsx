@@ -3,7 +3,12 @@ import { Link, useNavigate } from "react-router-dom";
 import { getApiUrl, readApiResponse } from "../context/auth";
 
 const SignUp = () => {
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [form, setForm] = useState({
+    name: "",
+    companyName: "",
+    email: "",
+    password: "",
+  });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -47,6 +52,8 @@ const SignUp = () => {
         <form onSubmit={handleSubmit} className="d-flex flex-column">
           <label htmlFor="name">Name</label>
           <input id="name" name="name" type="text" value={form.name} onChange={handleChange} required />
+          <label htmlFor="companyName">Company name</label>
+          <input id="companyName" name="companyName" type="text" value={form.companyName} onChange={handleChange} maxLength={150} required />
           <label htmlFor="email">Email</label>
           <input id="email" name="email" type="email" value={form.email} onChange={handleChange} required />
           <label htmlFor="password">Password</label>

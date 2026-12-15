@@ -2,6 +2,7 @@ import {
   createBrowserRouter,
   Navigate,
   RouterProvider,
+  useSearchParams,
 } from "react-router-dom";
 import { useEffect, useState } from "react";
 import {
@@ -47,6 +48,7 @@ import { useLoaderData } from "react-router-dom";
 import GroupAccount from "./Pages/GroupAccount";
 import AuditTrail from "./Pages/AuditTrail";
 import ShortcutLinks from "./components/ShortcutLinks";
+import AssetRegistry from "./Pages/AssetRegistry";
 
 function AdminRoute({ children }) {
   const { user, loading } = useAuth();
@@ -72,11 +74,12 @@ function AccessDenied() {
   );
 }
 
-function PermissionRoute({ permission, children }) {
+function PermissionRoute({ permission, children, requireAll = false }) {
   const { user, loading, hasPermission, refreshUser } = useAuth();
-  const hasRequiredPermission = (
-    Array.isArray(permission) ? permission : [permission]
-  ).some((requiredPermission) => hasPermission(requiredPermission));
+  const permissions = Array.isArray(permission) ? permission : [permission];
+  const hasRequiredPermission = requireAll
+    ? permissions.every((requiredPermission) => hasPermission(requiredPermission))
+    : permissions.some((requiredPermission) => hasPermission(requiredPermission));
   const [checkingPermission, setCheckingPermission] = useState(false);
   const [permissionChecked, setPermissionChecked] = useState(false);
 
@@ -98,6 +101,7 @@ function PermissionRoute({ permission, children }) {
     loading,
     user,
     permission,
+    requireAll,
     hasRequiredPermission,
     permissionChecked,
     checkingPermission,
@@ -122,10 +126,22 @@ function EmployeeDashboardRoute() {
 
 function TaxAnalyzerRoute() {
   const { hasPermission } = useAuth();
-  return hasPermission("taxJurisdictions") || hasPermission("userScenarios") ? (
+  return hasPermission("taxAnalyzer") ? (
     <TaxRoot />
   ) : (
     <Navigate to="/EmployeeDashboard" replace />
+  );
+}
+
+function DepositRoute() {
+  const { hasPermission } = useAuth();
+  const [searchParams] = useSearchParams();
+  const permission =
+    searchParams.get("view") === "history" ? "depositHistory" : "makeDeposit";
+  return hasPermission(permission) ? (
+    <Deposit />
+  ) : (
+    <AccessDenied />
   );
 }
 
@@ -176,7 +192,7 @@ const router = createBrowserRouter([
   {
     path: "/bill",
     element: (
-      <PermissionRoute permission="bills">
+      <PermissionRoute permission="supplierBills">
         <Bill />
       </PermissionRoute>
     ),
@@ -184,7 +200,7 @@ const router = createBrowserRouter([
   {
     path: "/invoices",
     element: (
-      <PermissionRoute permission={["invoice", "bills"]}>
+      <PermissionRoute permission="customerInvoices">
         <Invoice />
       </PermissionRoute>
     ),
@@ -192,7 +208,7 @@ const router = createBrowserRouter([
   {
     path: "/receipts",
     element: (
-      <PermissionRoute permission={["invoice", "bills"]}>
+      <PermissionRoute permission="customerReceipts">
         <Settlement settlementType="receipt" />
       </PermissionRoute>
     ),
@@ -200,7 +216,7 @@ const router = createBrowserRouter([
   {
     path: "/supplier-payments",
     element: (
-      <PermissionRoute permission={["bills", "writeCheque"]}>
+      <PermissionRoute permission="supplierPayments">
         <Settlement settlementType="supplier_payment" />
       </PermissionRoute>
     ),
@@ -223,16 +239,12 @@ const router = createBrowserRouter([
   },
   {
     path: "/deposits",
-    element: (
-      <PermissionRoute permission="writeCheque">
-        <Deposit />
-      </PermissionRoute>
-    ),
+    element: <DepositRoute />,
   },
   {
     path: "/bank-reconciliation",
     element: (
-      <PermissionRoute permission="writeCheque">
+      <PermissionRoute permission="bankReconciliation">
         <BankReconciliation />
       </PermissionRoute>
     ),
@@ -240,7 +252,7 @@ const router = createBrowserRouter([
   {
     path: "/journal",
     element: (
-      <PermissionRoute permission="writeCheque">
+      <PermissionRoute permission="journalEntries">
         <Journal />
       </PermissionRoute>
     ),
@@ -248,7 +260,7 @@ const router = createBrowserRouter([
   {
     path: "/audit-trail",
     element: (
-      <PermissionRoute permission="writeCheque">
+      <PermissionRoute permission="auditTrail">
         <AuditTrail />
       </PermissionRoute>
     ),
@@ -256,7 +268,7 @@ const router = createBrowserRouter([
   {
     path: "/chart-of-accounts",
     element: (
-      <PermissionRoute permission="writeCheque">
+      <PermissionRoute permission="ledgerAccounts">
         <ChartOfAccounts />
       </PermissionRoute>
     ),
@@ -264,7 +276,7 @@ const router = createBrowserRouter([
   {
     path: "/ledger-accounts/new",
     element: (
-      <PermissionRoute permission="writeCheque">
+      <PermissionRoute permission="ledgerAccounts">
         <LedgerAccountCreate />
       </PermissionRoute>
     ),
@@ -272,7 +284,7 @@ const router = createBrowserRouter([
   {
     path: "/financial-reports",
     element: (
-      <PermissionRoute permission={["reports", "writeCheque"]}>
+      <PermissionRoute permission="profitAndLoss">
         <FinancialReports reportType="profit-loss" />
       </PermissionRoute>
     ),
@@ -280,7 +292,7 @@ const router = createBrowserRouter([
   {
     path: "/financial-reports/profit-loss",
     element: (
-      <PermissionRoute permission={["reports", "writeCheque"]}>
+      <PermissionRoute permission="profitAndLoss">
         <FinancialReports reportType="profit-loss" />
       </PermissionRoute>
     ),
@@ -288,7 +300,7 @@ const router = createBrowserRouter([
   {
     path: "/financial-reports/balance-sheet",
     element: (
-      <PermissionRoute permission={["reports", "writeCheque"]}>
+      <PermissionRoute permission="balanceSheet">
         <FinancialReports reportType="balance-sheet" />
       </PermissionRoute>
     ),
@@ -296,7 +308,7 @@ const router = createBrowserRouter([
   {
     path: "/suppliers/aging",
     element: (
-      <PermissionRoute permission={["bills", "writeCheque"]}>
+      <PermissionRoute permission="supplierAging">
         <FinancialReports reportType="supplier-aging" />
       </PermissionRoute>
     ),
@@ -304,15 +316,23 @@ const router = createBrowserRouter([
   {
     path: "/customers/aging",
     element: (
-      <PermissionRoute permission={["invoice", "bills"]}>
+      <PermissionRoute permission="customerAging">
         <FinancialReports reportType="customer-aging" />
+      </PermissionRoute>
+    ),
+  },
+  {
+    path: "/asset-registry",
+    element: (
+      <PermissionRoute permission="assets">
+        <AssetRegistry />
       </PermissionRoute>
     ),
   },
   {
     path: "/suppliers",
     element: (
-      <PermissionRoute permission={["writeCheque", "bills", "invoice"]}>
+      <PermissionRoute permission="suppliers">
         <Suppliers />
       </PermissionRoute>
     ),
@@ -320,7 +340,10 @@ const router = createBrowserRouter([
   {
     path: "/suppliersCenter",
     element: (
-      <PermissionRoute permission={["writeCheque", "bills", "invoice"]}>
+      <PermissionRoute
+        permission={["suppliers", "supplierBills"]}
+        requireAll
+      >
         <SuppliersCenter />
       </PermissionRoute>
     ),
@@ -328,7 +351,7 @@ const router = createBrowserRouter([
   {
     path: "/customers",
     element: (
-      <PermissionRoute permission={["invoice", "bills"]}>
+      <PermissionRoute permission="customers">
         <Customers />
       </PermissionRoute>
     ),
@@ -336,7 +359,10 @@ const router = createBrowserRouter([
   {
     path: "/customersCenter",
     element: (
-      <PermissionRoute permission={["invoice", "bills"]}>
+      <PermissionRoute
+        permission={["customers", "customerInvoices"]}
+        requireAll
+      >
         <CustomersCenter />
       </PermissionRoute>
     ),
@@ -352,7 +378,7 @@ const router = createBrowserRouter([
   {
     path: "/payroll-liabilities",
     element: (
-      <PermissionRoute permission="salaries">
+      <PermissionRoute permission="payrollLiabilities">
         <PayrollLiabilities />
       </PermissionRoute>
     ),
@@ -360,7 +386,7 @@ const router = createBrowserRouter([
   {
     path: "/invoice",
     element: (
-      <PermissionRoute permission={["invoice", "bills"]}>
+      <PermissionRoute permission="customerInvoices">
         <Invoice />
       </PermissionRoute>
     ),
@@ -392,7 +418,7 @@ const router = createBrowserRouter([
   {
     path: "/employees/payroll",
     element: (
-      <PermissionRoute permission="salaries">
+      <PermissionRoute permission="employeePayroll">
         <EmployeePayrollRegister />
       </PermissionRoute>
     ),
