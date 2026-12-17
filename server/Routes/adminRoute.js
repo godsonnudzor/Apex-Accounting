@@ -13,7 +13,7 @@ const router = express.Router();
 const fixedAssetRegisterAccount = {
   id: "fixed-asset-register",
   code: "FA-REGISTER",
-  name: "Fixed Asset Register",
+  name: "Unposted Fixed Asset Register",
   account_type: "asset",
   group_ledger: "Fixed Assets",
   is_active: true,
@@ -46,7 +46,9 @@ const getFixedAssetRegisterAssets = async () => {
     .from("fixed_assets")
     .select(
       "purchase_date, purchase_cost, salvage_value, useful_life_months, status, disposal_date",
-    );
+    )
+    .is("purchase_supplier_bill_id", null)
+    .is("purchase_payment_record_id", null);
   if (error) throw error;
   return data || [];
 };
@@ -2073,7 +2075,7 @@ router.post("/api/ledger/accounts", async (req, res) => {
     }
     if (builtInGroup?.asset_category === "fixed") {
       return res.status(400).json({
-        message: "Fixed assets are managed in the fixed asset register",
+        message: "Use the shared Fixed Assets control ledger for fixed asset purchases",
       });
     }
     let groupAccount = builtInGroup;
@@ -2714,7 +2716,7 @@ router.patch("/api/suppliers/:id", async (req, res) => {
 });
 
 const supplierBillSelect =
-  "id, supplier_id, document_type, reference, bill_date, due_date, payment_terms, currency, subtotal, discount_amount, tax_amount, total_amount, bill_received, memo, created_at, supplier:suppliers(id, name, currency), lines:supplier_bill_lines(id, ledger_account_id, amount, memo, ledger_account:ledger_accounts(id, code, name, account_type))";
+  "id, supplier_id, document_type, reference, bill_date, due_date, payment_terms, currency, subtotal, discount_amount, tax_amount, total_amount, bill_received, memo, created_at, supplier:suppliers(id, name, currency), lines:supplier_bill_lines(id, ledger_account_id, amount, memo, asset_code, asset_name, asset_category, asset_salvage_value, asset_useful_life_months, ledger_account:ledger_accounts(id, code, name, account_type, group_ledger))";
 const daysSinceDate = (dateValue, now = new Date()) => {
   const date = new Date(`${dateValue}T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return null;
@@ -3089,6 +3091,14 @@ router.post("/api/supplier-bills", async (req, res) => {
           : String(line.ledgerAccountId),
       amount: Number(line.amount),
       memo: String(line.memo || "").trim() || null,
+      asset_code: String(line.assetCode || "").trim() || null,
+      asset_name: String(line.assetName || "").trim() || null,
+      asset_category: String(line.assetCategory || "").trim() || null,
+      asset_salvage_value: Number(line.assetSalvageValue || 0),
+      asset_useful_life_months:
+        line.assetUsefulLifeMonths == null || line.assetUsefulLifeMonths === ""
+          ? null
+          : Number(line.assetUsefulLifeMonths),
     }));
     if (
       normalizedLines.some(
@@ -3111,21 +3121,55 @@ router.post("/api/supplier-bills", async (req, res) => {
         normalizedLines.map((line) => line.ledger_account_id).filter(Boolean),
       ),
     ];
+    let accountById = new Map();
     if (accountIds.length) {
       const { data: validAccounts, error: accountError } = await supabase
         .from("ledger_accounts")
-        .select("id")
+        .select("id, account_type, group_ledger")
         .in("id", accountIds)
-        .eq("is_active", true)
-        .eq("account_type", "expense");
+        .eq("is_active", true);
       if (accountError) throw accountError;
-      if ((validAccounts || []).length !== accountIds.length) {
+      accountById = new Map(
+        (validAccounts || []).map((account) => [String(account.id), account]),
+      );
+      if (accountById.size !== accountIds.length) {
         return res
           .status(400)
           .json({
             message:
-              "Choose active expense ledger accounts for all assigned transaction lines",
+              "Choose active ledger accounts for all assigned transaction lines",
           });
+      }
+    }
+    for (const line of normalizedLines) {
+      if (!line.ledger_account_id) continue;
+      const account = accountById.get(line.ledger_account_id);
+      const isFixedAssetLedger =
+        account?.account_type === "asset" &&
+        account.group_ledger?.toLowerCase() === "fixed assets";
+      if (account?.account_type !== "expense" && !isFixedAssetLedger) {
+        return res.status(400).json({
+          message: "Supplier bill lines must use an expense or Fixed Assets ledger",
+        });
+      }
+      if (documentType === "bill" && isFixedAssetLedger) {
+        if (
+          !line.asset_code ||
+          line.asset_code.length > 50 ||
+          !line.asset_name ||
+          line.asset_name.length > 200 ||
+          !line.asset_category ||
+          line.asset_category.length > 100 ||
+          !Number.isInteger(line.asset_useful_life_months) ||
+          line.asset_useful_life_months < 1 ||
+          !Number.isFinite(line.asset_salvage_value) ||
+          line.asset_salvage_value < 0 ||
+          line.asset_salvage_value > line.amount
+        ) {
+          return res.status(400).json({
+            message: "Enter asset code, name, category, useful life, and a valid salvage value for each Fixed Assets bill line",
+          });
+        }
       }
     }
 
@@ -3178,12 +3222,68 @@ router.post("/api/supplier-bills", async (req, res) => {
     if (billError) throw billError;
     insertedBillId = bill.id;
 
-    const { error: linesError } = await supabase
+    const { data: savedLines, error: linesError } = await supabase
       .from("supplier_bill_lines")
       .insert(
-        normalizedLines.map((line) => ({ ...line, supplier_bill_id: bill.id })),
+        normalizedLines.map((line) => {
+          const account = accountById.get(line.ledger_account_id);
+          const isFixedAssetPurchase =
+            documentType === "bill" &&
+            account?.account_type === "asset" &&
+            account.group_ledger?.toLowerCase() === "fixed assets";
+          return {
+            supplier_bill_id: bill.id,
+            ledger_account_id: line.ledger_account_id,
+            amount: line.amount,
+            memo: line.memo,
+            asset_code: isFixedAssetPurchase ? line.asset_code : null,
+            asset_name: isFixedAssetPurchase ? line.asset_name : null,
+            asset_category: isFixedAssetPurchase ? line.asset_category : null,
+            asset_salvage_value: isFixedAssetPurchase
+              ? line.asset_salvage_value
+              : 0,
+            asset_useful_life_months: isFixedAssetPurchase
+              ? line.asset_useful_life_months
+              : null,
+          };
+        }),
+      )
+      .select(
+        "id, ledger_account_id, amount, memo, asset_code, asset_name, asset_category, asset_salvage_value, asset_useful_life_months",
       );
     if (linesError) throw linesError;
+
+    const fixedAssetRows = (savedLines || []).flatMap((line) => {
+      const account = accountById.get(String(line.ledger_account_id || ""));
+      if (
+        documentType !== "bill" ||
+        account?.account_type !== "asset" ||
+        account.group_ledger?.toLowerCase() !== "fixed assets"
+      ) {
+        return [];
+      }
+      return [{
+        ledger_account_id: line.ledger_account_id,
+        purchase_supplier_bill_id: bill.id,
+        purchase_supplier_bill_line_id: line.id,
+        asset_code: line.asset_code,
+        name: line.asset_name,
+        category: line.asset_category,
+        purchase_date: billDate,
+        purchase_cost: line.amount,
+        salvage_value: line.asset_salvage_value,
+        useful_life_months: line.asset_useful_life_months,
+        status: "active",
+        description: line.memo,
+        created_by: currentUser.id,
+      }];
+    });
+    if (fixedAssetRows.length) {
+      const { error: fixedAssetError } = await supabase
+        .from("fixed_assets")
+        .insert(fixedAssetRows);
+      if (fixedAssetError) throw fixedAssetError;
+    }
 
     const { error: postingError } = await supabase.rpc(
       "post_supplier_bill_journal",
@@ -3225,7 +3325,7 @@ router.post("/api/supplier-bills", async (req, res) => {
     }
     console.error("Supplier bill creation error:", error);
     return res
-      .status(500)
+      .status(error?.code === "23505" ? 409 : 500)
       .json({
         message: error?.message || "Unable to save supplier transaction",
       });
@@ -3258,6 +3358,17 @@ const updateSupplierBill = async (req, res) => {
 
     if (!/^\d+$/.test(billId) || !/^\d+$/.test(supplierId))
       return res.status(400).json({ message: "Select a valid supplier transaction" });
+    const { data: linkedAssets, error: linkedAssetsError } = await supabase
+      .from("fixed_assets")
+      .select("id")
+      .eq("purchase_supplier_bill_id", billId)
+      .limit(1);
+    if (linkedAssetsError) throw linkedAssetsError;
+    if (linkedAssets?.length) {
+      return res.status(409).json({
+        message: "This supplier bill contains a registered fixed asset and cannot be edited; use a supplier credit or a correcting transaction",
+      });
+    }
     if (!["bill", "credit"].includes(documentType))
       return res.status(400).json({ message: "Transaction type must be bill or credit" });
     if (!isValidDateOnly(billDate)) {
@@ -3279,6 +3390,34 @@ const updateSupplierBill = async (req, res) => {
       return res
         .status(400)
         .json({ message: "Discount and tax amounts must be non-negative numbers" });
+    }
+
+    const updatedAccountIds = [
+      ...new Set(
+        lines
+          .map((line) => String(line.ledgerAccountId || ""))
+          .filter((id) => /^\d+$/.test(id)),
+      ),
+    ];
+    if (updatedAccountIds.length) {
+      const { data: updatedAccounts, error: updatedAccountsError } =
+        await supabase
+          .from("ledger_accounts")
+          .select("id, account_type, group_ledger")
+          .in("id", updatedAccountIds)
+          .eq("is_active", true);
+      if (updatedAccountsError) throw updatedAccountsError;
+      if (
+        (updatedAccounts || []).some(
+          (account) =>
+            account.account_type === "asset" &&
+            account.group_ledger?.toLowerCase() === "fixed assets",
+        )
+      ) {
+        return res.status(409).json({
+          message: "Create fixed asset purchases as new supplier bills so the asset register can be linked",
+        });
+      }
     }
 
     const normalizedLines = lines.map((line) => ({
@@ -3402,6 +3541,26 @@ router.patch("/api/supplier-bill-lines/:lineId", async (req, res) => {
       return res
         .status(400)
         .json({ message: "Choose an active expense ledger account" });
+
+    const { data: existingLine, error: existingLineError } = await supabase
+      .from("supplier_bill_lines")
+      .select("supplier_bill_id")
+      .eq("id", lineId)
+      .maybeSingle();
+    if (existingLineError) throw existingLineError;
+    if (!existingLine)
+      return res.status(404).json({ message: "Supplier transaction line not found" });
+    const { data: linkedAssets, error: linkedAssetsError } = await supabase
+      .from("fixed_assets")
+      .select("id")
+      .eq("purchase_supplier_bill_id", existingLine.supplier_bill_id)
+      .limit(1);
+    if (linkedAssetsError) throw linkedAssetsError;
+    if (linkedAssets?.length) {
+      return res.status(409).json({
+        message: "The supplier bill contains a registered fixed asset and its ledger lines cannot be changed",
+      });
+    }
 
     const { data: line, error } = await supabase
       .from("supplier_bill_lines")
@@ -5435,6 +5594,27 @@ router.patch("/api/journal", async (req, res) => {
     );
     if (!allowed)
       return res.status(403).json({ message: "Transaction update permission required" });
+    if (["cheque", "cash", "bank_transfer"].includes(entrySummary.source)) {
+      const { data: linkedPayments, error: linkedPaymentsError } = await supabase
+        .from("payment_records")
+        .select("id")
+        .eq("journal_entry_id", entryId);
+      if (linkedPaymentsError) throw linkedPaymentsError;
+      const paymentIds = (linkedPayments || []).map((payment) => payment.id);
+      if (paymentIds.length) {
+        const { data: linkedAssets, error: linkedAssetsError } = await supabase
+          .from("fixed_assets")
+          .select("id")
+          .in("purchase_payment_record_id", paymentIds)
+          .limit(1);
+        if (linkedAssetsError) throw linkedAssetsError;
+        if (linkedAssets?.length) {
+          return res.status(409).json({
+            message: "This cheque contains a registered fixed asset and cannot be edited; use a correcting transaction",
+          });
+        }
+      }
+    }
     const entryDate = String(req.body?.entryDate || "").trim();
     const description = String(req.body?.description || "").trim();
     const reference = String(req.body?.reference || "").trim();
@@ -5620,6 +5800,8 @@ router.get("/api/audit-trail", async (req, res) => {
 });
 
 router.post("/api/payments", async (req, res) => {
+  let insertedEntryId = null;
+  let insertedPaymentId = null;
   try {
     const { currentUser, allowed } = await canUseAccounting(req);
     if (!allowed)
@@ -5692,6 +5874,16 @@ router.post("/api/payments", async (req, res) => {
       debit: Number(line.amount || 0),
       credit: 0,
       memo: String(line.memo || "").trim() || null,
+      fixedAsset:
+        line.fixedAsset && typeof line.fixedAsset === "object"
+          ? {
+              assetCode: String(line.fixedAsset.assetCode || "").trim(),
+              name: String(line.fixedAsset.name || "").trim(),
+              category: String(line.fixedAsset.category || "").trim(),
+              salvageValue: Number(line.fixedAsset.salvageValue || 0),
+              usefulLifeMonths: Number(line.fixedAsset.usefulLifeMonths),
+            }
+          : null,
     }));
     if (normalizedLines.some((line) => !line.account || line.debit <= 0))
       return res
@@ -5699,7 +5891,7 @@ router.post("/api/payments", async (req, res) => {
         .json({ message: "Every payment line needs an account and amount" });
     const { data: ledgerAccounts, error: ledgerAccountsError } = await supabase
       .from("ledger_accounts")
-      .select("code, name, account_type, group_ledger")
+      .select("id, code, name, account_type, group_ledger")
       .eq("is_active", true);
     if (ledgerAccountsError) throw ledgerAccountsError;
     const ledgerAccountByName = new Map(
@@ -5712,6 +5904,42 @@ router.post("/api/payments", async (req, res) => {
       return res.status(400).json({
         message: "Every payment line must use an active ledger account",
       });
+    const fixedAssetLines = [];
+    for (const line of normalizedLines) {
+      const account = ledgerAccountByName.get(line.account);
+      if (
+        account?.account_type !== "asset" ||
+        account.group_ledger?.toLowerCase() !== "fixed assets"
+      ) {
+        if (line.fixedAsset) {
+          return res.status(400).json({
+            message: "Only Fixed Assets ledger lines can create fixed asset register entries",
+          });
+        }
+        continue;
+      }
+      const asset = line.fixedAsset;
+      if (
+        !asset ||
+        !asset.assetCode ||
+        asset.assetCode.length > 50 ||
+        !asset.name ||
+        asset.name.length > 200 ||
+        !asset.category ||
+        asset.category.length > 100 ||
+        !Number.isInteger(asset.usefulLifeMonths) ||
+        asset.usefulLifeMonths < 1 ||
+        !Number.isFinite(asset.salvageValue) ||
+        asset.salvageValue < 0 ||
+        asset.salvageValue > line.debit ||
+        !isValidDateOnly(paymentDate)
+      ) {
+        return res.status(400).json({
+          message: "Enter asset code, name, category, useful life, purchase date, and a valid salvage value for each Fixed Assets cheque line",
+        });
+      }
+      fixedAssetLines.push({ line, account, asset });
+    }
     const lineTotal = normalizedLines.reduce(
       (sum, line) => sum + line.debit,
       0,
@@ -5732,11 +5960,15 @@ router.post("/api/payments", async (req, res) => {
       .select("id")
       .single();
     if (entryError) throw entryError;
+    insertedEntryId = entry.id;
     const { error: linesError } = await supabase
       .from("journal_lines")
       .insert([
         ...normalizedLines.map((line) => ({
-          ...line,
+          account: line.account,
+          debit: line.debit,
+          credit: line.credit,
+          memo: line.memo,
           journal_entry_id: entry.id,
           supplier_id:
             supplier &&
@@ -5773,11 +6005,47 @@ router.post("/api/payments", async (req, res) => {
       .select("id")
       .single();
     if (paymentError) throw paymentError;
+    insertedPaymentId = payment.id;
+    if (fixedAssetLines.length) {
+      const { error: fixedAssetError } = await supabase.from("fixed_assets").insert(
+        fixedAssetLines.map(({ line, account, asset }) => ({
+          ledger_account_id: account.id,
+          purchase_payment_record_id: payment.id,
+          asset_code: asset.assetCode,
+          name: asset.name,
+          category: asset.category,
+          purchase_date: paymentDate,
+          purchase_cost: line.debit,
+          salvage_value: asset.salvageValue,
+          useful_life_months: asset.usefulLifeMonths,
+          status: "active",
+          description: line.memo,
+          created_by: currentUser.id,
+        })),
+      );
+      if (fixedAssetError) throw fixedAssetError;
+    }
     return res.status(201).json({ paymentId: payment.id, entryId: entry.id });
   } catch (error) {
+    if (insertedPaymentId) {
+      const { error: paymentCleanupError } = await supabase
+        .from("payment_records")
+        .delete()
+        .eq("id", insertedPaymentId);
+      if (paymentCleanupError)
+        console.error("Payment cleanup error:", paymentCleanupError);
+    }
+    if (insertedEntryId) {
+      const { error: entryCleanupError } = await supabase
+        .from("journal_entries")
+        .delete()
+        .eq("id", insertedEntryId);
+      if (entryCleanupError)
+        console.error("Payment journal cleanup error:", entryCleanupError);
+    }
     console.error("Payment creation error:", error);
     return res
-      .status(500)
+      .status(error?.code === "23505" ? 409 : 500)
       .json({ message: error?.message || "Unable to save payment" });
   }
 });

@@ -5,7 +5,16 @@ import { getApiUrl, readApiResponse, useAuth } from "../context/auth";
 
 const today = new Date().toISOString().slice(0, 10);
 const formatMoney = (value) => `GHC ${Number(value || 0).toFixed(2)}`;
-const emptySplit = () => ({ account: "", amount: "", memo: "" });
+const emptySplit = () => ({
+  account: "",
+  amount: "",
+  memo: "",
+  assetCode: "",
+  assetName: "",
+  assetCategory: "",
+  assetSalvageValue: "0",
+  assetUsefulLifeMonths: "",
+});
 const readApiResult = async (response, fallbackMessage) => {
   const result = await readApiResponse(response);
   if (!response.ok)
@@ -112,6 +121,13 @@ function WriteCheque() {
     ? selectedBankAccount.ledger_accounts[0]
     : selectedBankAccount?.ledger_accounts;
   const endingBalance = Number(selectedBankAccount?.balance || 0) - amount;
+  const isFixedAssetSplit = (split) =>
+    accounts.some(
+      (account) =>
+        `${account.code} - ${account.name}` === split.account &&
+        account.account_type === "asset" &&
+        account.group_ledger?.toLowerCase() === "fixed assets",
+    );
 
   useEffect(() => {
     Promise.all([
@@ -295,9 +311,18 @@ function WriteCheque() {
     if (
       !transaction.payee ||
       amount <= 0 ||
-      splits.some((split) => split.amount && !split.account)
+      splits.some((split) => split.amount && !split.account) ||
+      splits.some(
+        (split) =>
+          split.amount &&
+          isFixedAssetSplit(split) &&
+          (!split.assetCode.trim() ||
+            !split.assetName.trim() ||
+            !split.assetCategory.trim() ||
+            !split.assetUsefulLifeMonths),
+      )
     ) {
-      notify("Add a payee, account splits, and an amount first");
+      notify("Complete the payee, account splits, amount, and fixed asset details");
       return;
     }
     try {
@@ -353,6 +378,15 @@ function WriteCheque() {
                 account: split.account,
                 amount: split.amount,
                 memo: split.memo,
+                fixedAsset: isFixedAssetSplit(split)
+                  ? {
+                      assetCode: split.assetCode,
+                      name: split.assetName,
+                      category: split.assetCategory,
+                      salvageValue: split.assetSalvageValue,
+                      usefulLifeMonths: split.assetUsefulLifeMonths,
+                    }
+                  : null,
               })),
           };
       const response = await fetch(
@@ -600,49 +634,113 @@ function WriteCheque() {
               <span />
             </div>
             {splits.map((split, index) => (
-              <div className="cheque-table-row" key={index}>
-                <select
-                  name="account"
-                  value={split.account}
-                  onChange={(event) => updateSplit(index, event)}
-                  aria-label={`Account ${index + 1}`}
-                >
-                  <option value="">Choose ledger account</option>
-                  {accounts.map((account) => (
-                    <option
-                      key={account.id}
-                      value={`${account.code} - ${account.name}`}
-                    >
-                      {account.code} - {account.name}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  name="amount"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={split.amount}
-                  onChange={(event) => updateSplit(index, event)}
-                  aria-label={`Amount ${index + 1}`}
-                  placeholder="0.00"
-                />
-                <input
-                  name="memo"
-                  value={split.memo}
-                  onChange={(event) => updateSplit(index, event)}
-                  aria-label={`Memo ${index + 1}`}
-                />
-                <button
-                  aria-label={`Remove split ${index + 1}`}
-                  onClick={() =>
-                    setSplits((current) =>
-                      current.filter((_, splitIndex) => splitIndex !== index),
-                    )
-                  }
-                >
-                  x
-                </button>
+              <div key={index}>
+                <div className="cheque-table-row">
+                  <select
+                    name="account"
+                    value={split.account}
+                    onChange={(event) => updateSplit(index, event)}
+                    aria-label={`Account ${index + 1}`}
+                  >
+                    <option value="">Choose ledger account</option>
+                    {accounts.map((account) => (
+                      <option
+                        key={account.id}
+                        value={`${account.code} - ${account.name}`}
+                      >
+                        {account.code} - {account.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    name="amount"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={split.amount}
+                    onChange={(event) => updateSplit(index, event)}
+                    aria-label={`Amount ${index + 1}`}
+                    placeholder="0.00"
+                  />
+                  <input
+                    name="memo"
+                    value={split.memo}
+                    onChange={(event) => updateSplit(index, event)}
+                    aria-label={`Memo ${index + 1}`}
+                  />
+                  <button
+                    aria-label={`Remove split ${index + 1}`}
+                    onClick={() =>
+                      setSplits((current) =>
+                        current.filter((_, splitIndex) => splitIndex !== index),
+                      )
+                    }
+                  >
+                    x
+                  </button>
+                </div>
+                {isFixedAssetSplit(split) && !editingEntry ? (
+                  <div className="grid gap-2 bg-amber-50 p-3 text-xs sm:grid-cols-5">
+                    <label className="font-semibold text-slate-700">
+                      Asset code
+                      <input
+                        required
+                        maxLength={50}
+                        name="assetCode"
+                        value={split.assetCode}
+                        onChange={(event) => updateSplit(index, event)}
+                        className="mt-1 block w-full rounded border border-slate-300 px-2 py-1"
+                      />
+                    </label>
+                    <label className="font-semibold text-slate-700">
+                      Asset name
+                      <input
+                        required
+                        maxLength={200}
+                        name="assetName"
+                        value={split.assetName}
+                        onChange={(event) => updateSplit(index, event)}
+                        className="mt-1 block w-full rounded border border-slate-300 px-2 py-1"
+                      />
+                    </label>
+                    <label className="font-semibold text-slate-700">
+                      Category
+                      <input
+                        required
+                        maxLength={100}
+                        name="assetCategory"
+                        value={split.assetCategory}
+                        onChange={(event) => updateSplit(index, event)}
+                        className="mt-1 block w-full rounded border border-slate-300 px-2 py-1"
+                      />
+                    </label>
+                    <label className="font-semibold text-slate-700">
+                      Useful life (months)
+                      <input
+                        required
+                        type="number"
+                        min="1"
+                        step="1"
+                        name="assetUsefulLifeMonths"
+                        value={split.assetUsefulLifeMonths}
+                        onChange={(event) => updateSplit(index, event)}
+                        className="mt-1 block w-full rounded border border-slate-300 px-2 py-1"
+                      />
+                    </label>
+                    <label className="font-semibold text-slate-700">
+                      Salvage value
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        name="assetSalvageValue"
+                        value={split.assetSalvageValue}
+                        onChange={(event) => updateSplit(index, event)}
+                        className="mt-1 block w-full rounded border border-slate-300 px-2 py-1"
+                      />
+                    </label>
+                  </div>
+                ) : null}
               </div>
             ))}
           </div>

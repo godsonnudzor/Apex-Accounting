@@ -22,7 +22,16 @@ const initialBill = () => ({
 	billReceived: true,
 });
 
-const newLine = () => ({ amount: "", memo: "", ledgerAccountId: "" });
+const newLine = () => ({
+	amount: "",
+	memo: "",
+	ledgerAccountId: "",
+	assetCode: "",
+	assetName: "",
+	assetCategory: "",
+	assetSalvageValue: "0",
+	assetUsefulLifeMonths: "",
+});
 
 const money = (value) => `${currency} ${Number(value || 0).toFixed(2)}`;
 
@@ -69,7 +78,14 @@ function Bill() {
 				throw new Error(billsResult.message || "Unable to load supplier transactions");
 			}
 			setSuppliers(supplierResult.suppliers || []);
-			setLedgerAccounts((accountResult.accounts || []).filter((account) => account.account_type === "expense"));
+			setLedgerAccounts(
+				(accountResult.accounts || []).filter(
+					(account) =>
+						account.account_type === "expense" ||
+						(account.account_type === "asset" &&
+							account.group_ledger?.toLowerCase() === "fixed assets"),
+				),
+			);
 			if (billsResult) {
 				const existingBill = (billsResult.bills || []).find(
 					(item) => String(item.id) === String(location.state.billId),
@@ -97,6 +113,13 @@ function Bill() {
 					amount: String(line.amount),
 					memo: line.memo || "",
 					ledgerAccountId: line.ledger_account_id ? String(line.ledger_account_id) : "",
+					assetCode: line.asset_code || "",
+					assetName: line.asset_name || "",
+					assetCategory: line.asset_category || "",
+					assetSalvageValue: String(line.asset_salvage_value || 0),
+					assetUsefulLifeMonths: line.asset_useful_life_months
+						? String(line.asset_useful_life_months)
+						: "",
 				})));
 				setSavedBillId(existingBill.id);
 				setEditing(true);
@@ -120,6 +143,14 @@ function Bill() {
 	const tax = taxable * (Number(bill.taxRate || 0) / 100);
 	const total = taxable + tax;
 	const selectedSupplier = suppliers.find((supplier) => String(supplier.id) === String(bill.supplierId));
+	const isFixedAssetLine = (line) =>
+		ledgerAccounts.some(
+			(account) =>
+				String(account.id) === String(line.ledgerAccountId) &&
+				account.account_type === "asset" &&
+				account.group_ledger?.toLowerCase() === "fixed assets",
+		);
+	const hasFixedAssetLines = editing && lines.some(isFixedAssetLine);
 
 	const updateBill = (event) => {
 		const { name, value, type, checked } = event.target;
@@ -179,6 +210,22 @@ function Bill() {
 			setSaving(false);
 			return;
 		}
+		if (
+			documentType === "bill" &&
+			enteredLines.some(
+				(line) =>
+					isFixedAssetLine(line) &&
+					(!line.assetCode.trim() ||
+						!line.assetName.trim() ||
+						!line.assetCategory.trim() ||
+						!line.assetUsefulLifeMonths ||
+						Number(line.assetSalvageValue || 0) > Number(line.amount)),
+			)
+		) {
+			setLookupError("Enter complete fixed asset details, and keep salvage value at or below purchase cost.");
+			setSaving(false);
+			return;
+		}
 
 		try {
 			const response = await fetch(getApiUrl("/api/supplier-bills"), {
@@ -202,6 +249,11 @@ function Bill() {
 						amount: Number(line.amount),
 						memo: line.memo,
 						ledgerAccountId: line.ledgerAccountId || null,
+						assetCode: line.assetCode,
+						assetName: line.assetName,
+						assetCategory: line.assetCategory,
+						assetSalvageValue: Number(line.assetSalvageValue || 0),
+						assetUsefulLifeMonths: line.assetUsefulLifeMonths,
 					})),
 				}),
 			});
@@ -274,17 +326,41 @@ function Bill() {
 					</div>
 
 					<div className="bill-section-bar"><strong>Bill items</strong><span>{money(subtotal)}</span><strong>Items</strong><span>{money(total)}</span></div>
+					{hasFixedAssetLines ? (
+						<p className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-800" role="status">
+							This bill has posted fixed asset purchases. Its source transaction cannot be edited; use a supplier credit or correcting transaction.
+						</p>
+					) : null}
 					<div className="bill-table" role="table" aria-label="Bill lines">
 						<div className="bill-table-head" role="row"><span>LEDGER ACCOUNT</span><span>AMOUNT ({currency})</span><span>MEMO</span><span aria-label="remove column" /></div>
 						{lines.map((line, index) => (
 							<div className="bill-table-row" role="row" key={index}>
 								<select name="ledgerAccountId" value={line.ledgerAccountId} onChange={(event) => updateLine(index, event)} aria-label={`Ledger account ${index + 1}`}>
-									<option value="">Select expense ledger</option>
+									<option value="">Select expense or Fixed Assets ledger</option>
 									{ledgerAccounts.map((account) => <option key={account.id} value={account.id}>{account.code} — {account.name}</option>)}
 								</select>
 								<input name="amount" type="number" min="0" step="0.01" value={line.amount} onChange={(event) => updateLine(index, event)} aria-label={`Amount ${index + 1}`} placeholder="0.00" />
 								<input name="memo" value={line.memo} onChange={(event) => updateLine(index, event)} aria-label={`Memo ${index + 1}`} />
 								<button aria-label={`Remove line ${index + 1}`} onClick={() => setLines((current) => current.filter((_, lineIndex) => lineIndex !== index))}>x</button>
+								{documentType === "bill" && isFixedAssetLine(line) ? (
+									<div className="col-span-4 grid gap-2 bg-amber-50 p-3 text-xs sm:grid-cols-5">
+										<label className="font-semibold text-slate-700">Asset code
+											<input required maxLength={50} name="assetCode" value={line.assetCode} onChange={(event) => updateLine(index, event)} className="mt-1 block w-full rounded border border-slate-300 px-2 py-1" />
+										</label>
+										<label className="font-semibold text-slate-700">Asset name
+											<input required maxLength={200} name="assetName" value={line.assetName} onChange={(event) => updateLine(index, event)} className="mt-1 block w-full rounded border border-slate-300 px-2 py-1" />
+										</label>
+										<label className="font-semibold text-slate-700">Category
+											<input required maxLength={100} name="assetCategory" value={line.assetCategory} onChange={(event) => updateLine(index, event)} className="mt-1 block w-full rounded border border-slate-300 px-2 py-1" />
+										</label>
+										<label className="font-semibold text-slate-700">Useful life (months)
+											<input required type="number" min="1" step="1" name="assetUsefulLifeMonths" value={line.assetUsefulLifeMonths} onChange={(event) => updateLine(index, event)} className="mt-1 block w-full rounded border border-slate-300 px-2 py-1" />
+										</label>
+										<label className="font-semibold text-slate-700">Salvage value
+											<input type="number" min="0" step="0.01" name="assetSalvageValue" value={line.assetSalvageValue} onChange={(event) => updateLine(index, event)} className="mt-1 block w-full rounded border border-slate-300 px-2 py-1" />
+										</label>
+									</div>
+								) : null}
 							</div>
 						))}
 					</div>
@@ -300,7 +376,7 @@ function Bill() {
 						</div>
 					</div>
 
-					<div className="bill-footer-actions"><span>Exchange rate 1 GHC = <input defaultValue="1" aria-label="Exchange rate" /> GHC</span><div><button onClick={() => saveBill("close")} disabled={!canSaveBill || saving || billLoading}>{editing ? "Update & Close" : "Save & Close"}</button><button className="bill-primary" onClick={() => saveBill(editing ? "stay" : "new")} disabled={!canSaveBill || saving || billLoading}>{editing ? "Update" : "Save & New"}</button><button onClick={clearBill}>Clear</button></div></div>
+					<div className="bill-footer-actions"><span>Exchange rate 1 GHC = <input defaultValue="1" aria-label="Exchange rate" /> GHC</span><div><button onClick={() => saveBill("close")} disabled={!canSaveBill || saving || billLoading || hasFixedAssetLines}>{editing ? "Update & Close" : "Save & Close"}</button><button className="bill-primary" onClick={() => saveBill(editing ? "stay" : "new")} disabled={!canSaveBill || saving || billLoading || hasFixedAssetLines}>{editing ? "Update" : "Save & New"}</button><button onClick={clearBill}>Clear</button></div></div>
 				</section>
 
 				<aside className="bill-sidebar">

@@ -81,7 +81,7 @@ function GroupAccount() {
           </p>
           <h1 className="mt-1 text-2xl font-bold">Group ledgers</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Current and fixed assets are grouped separately. Fixed assets are managed in the register.
+            Current and fixed assets are grouped separately. Fixed asset purchases post to a shared ledger and link to the register.
           </p>
         </header>
 
@@ -135,18 +135,27 @@ function GroupAccount() {
               </label>
             ) : null}
             {accountType === "asset" && assetCategory === "fixed" ? (
-              hasPermission("assets") ? (
-                <Link
-                  to="/asset-registry"
-                  className="rounded-md bg-teal-700 px-5 py-2 text-center text-sm font-semibold text-white no-underline hover:bg-teal-800"
-                >
-                  Open fixed asset register
-                </Link>
-              ) : (
-                <p className="text-sm text-slate-500">
-                  Fixed assets are managed in the register.
+              <div className="space-y-2 sm:col-span-2">
+                <p className="text-sm text-slate-600">
+                  Fixed assets use the shared control ledger. Cheque and supplier-bill purchases post to it and create linked register items.
                 </p>
-              )
+                <div className="flex flex-wrap gap-3">
+                  <Link
+                    to="/chart-of-accounts"
+                    className="rounded-md border border-slate-300 px-4 py-2 text-center text-sm font-semibold text-slate-700 no-underline hover:bg-slate-50"
+                  >
+                    View Fixed Assets ledger
+                  </Link>
+                  {hasPermission("assets") ? (
+                    <Link
+                      to="/asset-registry"
+                      className="rounded-md bg-teal-700 px-5 py-2 text-center text-sm font-semibold text-white no-underline hover:bg-teal-800"
+                    >
+                      Open fixed asset register
+                    </Link>
+                  ) : null}
+                </div>
+              </div>
             ) : (
               <>
                 <label className="text-sm font-medium">

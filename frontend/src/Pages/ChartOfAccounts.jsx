@@ -369,7 +369,7 @@ const ChartOfAccounts = () => {
             <p className="text-sm font-semibold uppercase tracking-wider text-teal-600">Accounting</p>
             <h1 className="mt-1 text-3xl font-bold text-slate-900">Chart of accounts</h1>
             <p className="mt-2 text-sm text-slate-500">
-              Current and fixed assets are shown separately. Fixed Asset and Stock Register balances are not journal-posted.
+              Fixed asset purchases post to their shared control ledger; inventory remains register-only.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -484,6 +484,14 @@ const ChartOfAccounts = () => {
                               className="rounded bg-teal-600 px-3 py-1 text-xs font-semibold text-white"
                             >
                               Open inventory
+                            </Link>
+                          ) : account.group_ledger?.toLowerCase() === "fixed assets" &&
+                            canViewAssetRegister ? (
+                            <Link
+                              to="/asset-registry"
+                              className="rounded bg-teal-600 px-3 py-1 text-xs font-semibold text-white"
+                            >
+                              Open register
                             </Link>
                           ) : account.isFixedAssetRegister || account.isStockRegister ? (
                             <span className="text-xs text-slate-500">
@@ -638,7 +646,7 @@ const ChartOfAccounts = () => {
                           <optgroup label="Fixed Asset">
                             {fixedAssetGroups.map((group) => (
                               <option key={group.name} value={group.name}>
-                                Fixed Asset Register
+                                Fixed Assets control ledger
                               </option>
                             ))}
                           </optgroup>
@@ -694,7 +702,7 @@ const ChartOfAccounts = () => {
                     <div className="rounded-lg bg-teal-50 p-4 text-sm text-teal-900 sm:col-span-2">
                       {isFixedAssetSelection ? (
                         <>
-                          Fixed assets use one shared register balance; individual ledger accounts are not created.
+                          Fixed asset purchases post to the shared Fixed Assets control ledger and create linked register items. Depreciation is calculated in the register but is not journal-posted.
                           {canViewAssetRegister ? (
                             <Link
                               to="/asset-registry"

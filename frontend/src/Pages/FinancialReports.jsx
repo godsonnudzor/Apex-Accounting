@@ -156,7 +156,7 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
               <h1 className="mt-1 text-3xl font-bold text-slate-900">{reportTitle}</h1>
               <p className="mt-2 text-sm text-slate-500">
                 {reportType === "balance-sheet"
-                  ? `Balances as of December 31, ${year}, from posted journals plus fixed asset and stock register values.`
+                  ? `Balances as of December 31, ${year}, from posted journals, legacy register assets, and stock register values.`
                   : `Detailed statement for ${year}, based on posted journal entries.`}
               </p>
             </div>
@@ -275,7 +275,10 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
                               }}
                             >
                               <td className="px-3 py-3">
-                                {account.isFixedAssetRegister && canViewAssetRegister ? (
+                                {(account.isFixedAssetRegister ||
+                                  String(account.group_ledger || "").toLowerCase() ===
+                                    "fixed assets") &&
+                                canViewAssetRegister ? (
                                   <Link
                                     to="/asset-registry"
                                     className="font-semibold text-slate-800 hover:text-teal-700"

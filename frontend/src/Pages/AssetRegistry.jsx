@@ -48,6 +48,12 @@ export default function AssetRegistry() {
   const canCreate = hasPermission("assets", "create");
   const canUpdate = hasPermission("assets", "update");
   const canDelete = hasPermission("assets", "delete");
+  const editingAsset = assets.find((asset) => String(asset.id) === String(editingId));
+  const purchaseFieldsLocked = Boolean(
+    editingAsset?.purchase_supplier_bill_id ||
+      editingAsset?.purchase_supplier_bill_line_id ||
+      editingAsset?.purchase_payment_record_id,
+  );
 
   const loadAssets = useCallback(async () => {
     setLoading(true);
@@ -162,7 +168,7 @@ export default function AssetRegistry() {
               Fixed asset register
             </h1>
             <p className="mt-2 text-sm text-slate-600">
-              Track asset cost and straight-line depreciation by company.
+              Cheque and supplier-bill purchases post to the shared Fixed Assets ledger and link here for straight-line depreciation tracking.
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-3">
@@ -214,6 +220,11 @@ export default function AssetRegistry() {
               ) : null}
             </div>
             <div className="grid gap-4 md:grid-cols-3">
+              {purchaseFieldsLocked ? (
+                <p className="text-sm text-amber-800 md:col-span-3">
+                  Purchase date and cost are controlled by the linked cheque or supplier bill.
+                </p>
+              ) : null}
               {[
                 ["Asset code", "assetCode", "text"],
                 ["Asset name", "name", "text"],
@@ -231,6 +242,10 @@ export default function AssetRegistry() {
                     min={type === "number" ? "0" : undefined}
                     step={key === "usefulLifeMonths" ? "1" : type === "number" ? "0.01" : undefined}
                     required={key !== "salvageValue"}
+                    disabled={
+                      purchaseFieldsLocked &&
+                      ["purchaseDate", "purchaseCost"].includes(key)
+                    }
                     onChange={(event) =>
                       setForm((current) => ({ ...current, [key]: event.target.value }))
                     }
@@ -313,6 +328,8 @@ export default function AssetRegistry() {
                   {[
                     "Code / Asset",
                     "Category",
+                    "Ledger account",
+                    "Purchase source",
                     "Purchase date",
                     "Cost",
                     "Monthly depreciation",
@@ -333,6 +350,26 @@ export default function AssetRegistry() {
                       <span className="block text-slate-600">{asset.name}</span>
                     </td>
                     <td className="px-3 py-3">{asset.category}</td>
+                    <td className="px-3 py-3">
+                      {asset.ledger_account ? (
+                        canViewChart ? (
+                          <Link to="/chart-of-accounts" className="text-teal-700 hover:underline">
+                            {asset.ledger_account.code} · {asset.ledger_account.name}
+                          </Link>
+                        ) : (
+                          `${asset.ledger_account.code} · ${asset.ledger_account.name}`
+                        )
+                      ) : (
+                        <span className="text-slate-500">Unposted legacy asset</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-3">
+                      {asset.purchase_supplier_bill_id
+                        ? `Supplier bill #${asset.purchase_supplier_bill_id}${asset.purchase_supplier_bill_line_id ? ` / line #${asset.purchase_supplier_bill_line_id}` : ""}`
+                        : asset.purchase_payment_record_id
+                          ? `Cheque/payment #${asset.purchase_payment_record_id}`
+                          : "Manual / opening"}
+                    </td>
                     <td className="px-3 py-3">{asset.purchase_date}</td>
                     <td className="px-3 py-3">{money(asset.purchase_cost)}</td>
                     <td className="px-3 py-3">{money(asset.monthlyDepreciation)}</td>
@@ -349,7 +386,10 @@ export default function AssetRegistry() {
                           Edit
                         </button>
                       ) : null}
-                      {canDelete ? (
+                      {canDelete &&
+                      !asset.purchase_supplier_bill_id &&
+                      !asset.purchase_supplier_bill_line_id &&
+                      !asset.purchase_payment_record_id ? (
                         <button
                           type="button"
                           className="text-red-700 hover:underline"
@@ -363,14 +403,14 @@ export default function AssetRegistry() {
                 ))}
                 {!loading && assets.length === 0 ? (
                   <tr>
-                    <td colSpan="9" className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan="11" className="px-4 py-8 text-center text-slate-500">
                       No fixed assets are registered for this company.
                     </td>
                   </tr>
                 ) : null}
                 {loading ? (
                   <tr>
-                    <td colSpan="9" className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan="11" className="px-4 py-8 text-center text-slate-500">
                       Loading fixed assets...
                     </td>
                   </tr>

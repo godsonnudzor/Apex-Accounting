@@ -101,7 +101,7 @@ router.get("/api/assets", async (req, res) => {
     const { data, error } = await supabase
       .from("fixed_assets")
       .select(
-        "id, asset_code, name, category, purchase_date, purchase_cost, salvage_value, useful_life_months, status, disposal_date, description, created_at, updated_at",
+        "id, asset_code, name, category, purchase_date, purchase_cost, salvage_value, useful_life_months, status, disposal_date, description, ledger_account_id, purchase_supplier_bill_id, purchase_supplier_bill_line_id, purchase_payment_record_id, ledger_account:ledger_accounts!fixed_assets_ledger_account_company_fk(id, code, name), created_at, updated_at",
       )
       .order("purchase_date", { ascending: false })
       .order("id", { ascending: false });
@@ -168,6 +168,25 @@ router.patch("/api/assets/:id", async (req, res) => {
     if (!(await hasAssetPermission(req, "update")))
       return res.status(403).json({ message: "Fixed asset update permission required" });
     const asset = normalizeAssetInput(req.body);
+    const { data: existingAsset, error: existingAssetError } = await supabase
+      .from("fixed_assets")
+      .select("purchase_date, purchase_cost, ledger_account_id, purchase_supplier_bill_id, purchase_supplier_bill_line_id, purchase_payment_record_id")
+      .eq("id", id)
+      .maybeSingle();
+    if (existingAssetError) throw existingAssetError;
+    if (!existingAsset)
+      return res.status(404).json({ message: "Fixed asset not found" });
+    if (
+      (existingAsset.purchase_supplier_bill_id ||
+        existingAsset.purchase_supplier_bill_line_id ||
+        existingAsset.purchase_payment_record_id) &&
+      (asset.purchase_date !== existingAsset.purchase_date ||
+        Number(asset.purchase_cost) !== Number(existingAsset.purchase_cost))
+    ) {
+      return res.status(409).json({
+        message: "Purchase date and cost are controlled by the linked purchase transaction",
+      });
+    }
     const { data, error } = await supabase
       .from("fixed_assets")
       .update({ ...asset, updated_at: new Date().toISOString() })
@@ -199,6 +218,22 @@ router.delete("/api/assets/:id", async (req, res) => {
   try {
     if (!(await hasAssetPermission(req, "delete")))
       return res.status(403).json({ message: "Fixed asset delete permission required" });
+    const { data: existingAsset, error: existingAssetError } = await supabase
+      .from("fixed_assets")
+      .select("purchase_supplier_bill_id, purchase_supplier_bill_line_id, purchase_payment_record_id")
+      .eq("id", id)
+      .maybeSingle();
+    if (existingAssetError) throw existingAssetError;
+    if (!existingAsset) return res.status(404).json({ message: "Fixed asset not found" });
+    if (
+      existingAsset.purchase_supplier_bill_id ||
+      existingAsset.purchase_supplier_bill_line_id ||
+      existingAsset.purchase_payment_record_id
+    ) {
+      return res.status(409).json({
+        message: "Assets linked to purchase transactions cannot be deleted; dispose of the asset instead",
+      });
+    }
     const { data, error } = await supabase
       .from("fixed_assets")
       .delete()
