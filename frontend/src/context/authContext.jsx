@@ -214,8 +214,8 @@ function AuthProvider({ children }) {
     return result.permissions;
   };
   const selectCompany = async (companyId) => {
-    const response = await fetch(getApiUrl("/api/companies/select"), {
-      method: "POST",
+    const response = await fetch(getApiUrl("/api/company"), {
+      method: "PATCH",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ companyId }),

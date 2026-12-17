@@ -279,12 +279,17 @@ const companyIndependentPaths = new Set([
   "/api/signup",
   "/api/me",
   "/api/companies",
-  "/api/companies/select",
 ]);
 
 router.use(async (req, res, next) => {
   const currentUser = authenticate(req);
-  if (!currentUser || companyIndependentPaths.has(req.path)) {
+  const isCompanySelection =
+    req.method === "PATCH" && req.path === "/api/company";
+  if (
+    !currentUser ||
+    companyIndependentPaths.has(req.path) ||
+    isCompanySelection
+  ) {
     next();
     return;
   }
@@ -386,7 +391,7 @@ router.post("/api/companies", async (req, res) => {
   }
 });
 
-router.post("/api/companies/select", async (req, res) => {
+router.patch("/api/company", async (req, res) => {
   const currentUser = authenticate(req);
   if (!currentUser)
     return res.status(401).json({ message: "Authentication required" });
