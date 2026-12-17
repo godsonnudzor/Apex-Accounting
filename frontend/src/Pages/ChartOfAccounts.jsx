@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { getApiUrl, readApiResponse, useAuth } from "../context/auth";
 import QuickReport from "../components/QuickReport";
 
@@ -18,6 +18,7 @@ const initialAccountForm = {
 
 const ChartOfAccounts = () => {
   const { hasPermission } = useAuth();
+  const canViewAssetRegister = hasPermission("assets");
   const [accounts, setAccounts] = useState([]);
   const [groupLedgers, setGroupLedgers] = useState([]);
   const [parties, setParties] = useState({ suppliers: [], customers: [], employees: [] });
@@ -47,7 +48,10 @@ const ChartOfAccounts = () => {
     const response = await fetch(getApiUrl("/api/ledger/accounts"), { credentials: "include" });
     const result = await readApiResponse(response);
     if (!response.ok) throw new Error(result.message || "Unable to load chart of accounts");
-    setAccounts(result.accounts || []);
+    setAccounts([
+      ...(result.accounts || []),
+      ...(result.fixedAssetRegister ? [result.fixedAssetRegister] : []),
+    ]);
     setGroupLedgers(result.groupLedgers || []);
   };
 
@@ -347,7 +351,9 @@ const ChartOfAccounts = () => {
           <div>
             <p className="text-sm font-semibold uppercase tracking-wider text-teal-600">Accounting</p>
             <h1 className="mt-1 text-3xl font-bold text-slate-900">Chart of accounts</h1>
-            <p className="mt-2 text-sm text-slate-500">Manage the accounts used by payroll, payments, and journal entries.</p>
+            <p className="mt-2 text-sm text-slate-500">
+              Manage ledger accounts. Fixed Asset Register balance reflects registered assets and depreciation, not journal postings.
+            </p>
           </div>
           <div className="flex flex-wrap gap-3">
             <button
@@ -407,6 +413,7 @@ const ChartOfAccounts = () => {
                       <tr
                         key={account.id}
                         onContextMenu={(event) => {
+                          if (account.isFixedAssetRegister) return;
                           event.preventDefault();
                           setLedgerContextMenu({
                             account,
@@ -440,16 +447,33 @@ const ChartOfAccounts = () => {
                             : formatMoney(account.balance)}
                         </td>
                         <td className={`px-4 py-3 ${account.is_active === false ? "text-slate-500" : "text-emerald-700"}`}>
-                          {account.is_active === false ? "Inactive" : "Active"}
+                          {account.isFixedAssetRegister
+                            ? "Register value"
+                            : account.is_active === false
+                              ? "Inactive"
+                              : "Active"}
                         </td>
                         <td className="px-4 py-3">
-                          <button
-                            type="button"
-                            className="rounded bg-teal-600 px-3 py-1 text-xs font-semibold text-white"
-                            onClick={() => openLedgerReport(account)}
-                          >
-                            Open report
-                          </button>
+                          {account.isFixedAssetRegister && canViewAssetRegister ? (
+                            <Link
+                              to="/asset-registry"
+                              className="rounded bg-teal-600 px-3 py-1 text-xs font-semibold text-white"
+                            >
+                              Open register
+                            </Link>
+                          ) : account.isFixedAssetRegister ? (
+                            <span className="text-xs text-slate-500">
+                              Register value
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="rounded bg-teal-600 px-3 py-1 text-xs font-semibold text-white"
+                              onClick={() => openLedgerReport(account)}
+                            >
+                              Open report
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}

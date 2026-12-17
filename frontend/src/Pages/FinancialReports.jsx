@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { getApiUrl } from "../context/auth";
+import { Link } from "react-router-dom";
+import { getApiUrl, useAuth } from "../context/auth";
 import QuickReport from "../components/QuickReport";
 import ReportDropdown from "../components/ReportDropdown";
 
@@ -19,6 +20,8 @@ const reportPaths = {
 };
 
 const FinancialReports = ({ reportType = "profit-loss" }) => {
+  const { hasPermission } = useAuth();
+  const canViewAssetRegister = hasPermission("assets");
   const [report, setReport] = useState(null);
   const [aging, setAging] = useState({ suppliers: [], customers: [] });
   const [year, setYear] = useState(String(new Date().getFullYear()));
@@ -135,7 +138,7 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
               <h1 className="mt-1 text-3xl font-bold text-slate-900">{reportTitle}</h1>
               <p className="mt-2 text-sm text-slate-500">
                 {reportType === "balance-sheet"
-                  ? `Balances as of December 31, ${year}, based on posted journal entries.`
+                  ? `Balances as of December 31, ${year}, from posted journals plus fixed asset register net book value.`
                   : `Detailed statement for ${year}, based on posted journal entries.`}
               </p>
             </div>
@@ -243,18 +246,32 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
                               key={account.code}
                               className="border-t border-slate-100"
                               onContextMenu={(event) => {
+                                if (account.isFixedAssetRegister) return;
                                 event.preventDefault();
                                 showLedgerDetails(account);
                               }}
                             >
                               <td className="px-3 py-3">
-                                <button
-                                  type="button"
-                                  className="text-left font-semibold text-slate-800 hover:text-teal-700"
-                                  onClick={() => showLedgerDetails(account)}
-                                >
-                                  {account.code} - {account.name}
-                                </button>
+                                {account.isFixedAssetRegister && canViewAssetRegister ? (
+                                  <Link
+                                    to="/asset-registry"
+                                    className="font-semibold text-slate-800 hover:text-teal-700"
+                                  >
+                                    {account.code} - {account.name}
+                                  </Link>
+                                ) : account.isFixedAssetRegister ? (
+                                  <span className="font-semibold text-slate-800">
+                                    {account.code} - {account.name}
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="text-left font-semibold text-slate-800 hover:text-teal-700"
+                                    onClick={() => showLedgerDetails(account)}
+                                  >
+                                    {account.code} - {account.name}
+                                  </button>
+                                )}
                               </td>
                               <td className="px-3 py-3 capitalize text-slate-600">
                                 {account.account_type}

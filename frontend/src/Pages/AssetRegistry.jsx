@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { getApiUrl, readApiResponse, useAuth } from "../context/auth";
 import ReportDropdown from "../components/ReportDropdown";
 
@@ -30,6 +31,7 @@ const apiResult = async (response, fallback) => {
 
 export default function AssetRegistry() {
   const { hasPermission } = useAuth();
+  const canViewChart = hasPermission("ledgerAccounts");
   const [asOfDate, setAsOfDate] = useState(today);
   const [assets, setAssets] = useState([]);
   const [totals, setTotals] = useState({
@@ -164,6 +166,14 @@ export default function AssetRegistry() {
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-3">
+            {canViewChart ? (
+              <Link
+                to="/chart-of-accounts"
+                className="rounded border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Chart of accounts
+              </Link>
+            ) : null}
             <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
               Depreciation as of
               <input

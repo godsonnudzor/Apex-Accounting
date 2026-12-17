@@ -5,9 +5,32 @@ import sql from "../db.js";
 import { supabase } from "../lib/supabaseClient.js";
 import { createUser } from "../controller/User.js";
 import { runWithCompany } from "../lib/companyContext.js";
+import { calculateAssetRegisterBalance } from "../lib/fixedAssets.js";
 import assetRouter from "./assetRoute.js";
 
 const router = express.Router();
+const fixedAssetRegisterAccount = {
+  id: "fixed-asset-register",
+  code: "FA-REGISTER",
+  name: "Fixed Asset Register",
+  account_type: "asset",
+  group_ledger: "Fixed Assets",
+  is_active: true,
+  isFixedAssetRegister: true,
+};
+const fixedAssetsLedgerGroup = {
+  name: "Fixed Assets",
+  account_type: "asset",
+};
+const getFixedAssetRegisterAssets = async () => {
+  const { data, error } = await supabase
+    .from("fixed_assets")
+    .select(
+      "purchase_date, purchase_cost, salvage_value, useful_life_months, status, disposal_date",
+    );
+  if (error) throw error;
+  return data || [];
+};
 
 const fallbackAdmin = {
   id: 1,
@@ -1604,7 +1627,15 @@ router.get("/api/ledger/accounts", async (req, res) => {
         .select("name, account_type, created_at")
         .order("name");
       if (error) throw error;
-      return res.json({ groups: data || [] });
+      const groups = [
+        ...(data || []).filter(
+          (group) =>
+            group.name.toLowerCase() !==
+            fixedAssetsLedgerGroup.name.toLowerCase(),
+        ),
+        fixedAssetsLedgerGroup,
+      ].sort((left, right) => left.name.localeCompare(right.name));
+      return res.json({ groups });
     }
 
     const { allowed } = await canUseAccounting(req, [
@@ -1639,6 +1670,11 @@ router.get("/api/ledger/accounts", async (req, res) => {
       .select("account, debit, credit, journal_entries!inner(status)")
       .eq("journal_entries.status", "posted");
     if (linesError) throw linesError;
+    const fixedAssets = await getFixedAssetRegisterAssets();
+    const fixedAssetRegisterBalance = calculateAssetRegisterBalance(
+      fixedAssets,
+      new Date().toISOString().slice(0, 10),
+    );
     const balances = (lines || []).reduce((summary, line) => {
       summary[line.account] =
         (summary[line.account] || 0) +
@@ -1646,12 +1682,23 @@ router.get("/api/ledger/accounts", async (req, res) => {
         Number(line.credit || 0);
       return summary;
     }, {});
+    const groupLedgersWithFixedAssets = [
+      ...groupLedgers.filter(
+        (group) =>
+          group.name.toLowerCase() !== fixedAssetsLedgerGroup.name.toLowerCase(),
+      ),
+      fixedAssetsLedgerGroup,
+    ].sort((left, right) => left.name.localeCompare(right.name));
     return res.json({
       accounts: (data || []).map((account) => ({
         ...account,
         balance: balances[`${account.code} - ${account.name}`] || 0,
       })),
-      groupLedgers: groupLedgers || [],
+      fixedAssetRegister: {
+        ...fixedAssetRegisterAccount,
+        balance: fixedAssetRegisterBalance,
+      },
+      groupLedgers: groupLedgersWithFixedAssets,
     });
   } catch (error) {
     console.error("Ledger accounts lookup error:", error);
@@ -1718,6 +1765,13 @@ router.post("/api/ledger/accounts", async (req, res) => {
         return res.status(400).json({
           message: "Enter a group ledger name up to 100 characters",
         });
+      if (
+        name.toLowerCase() === fixedAssetsLedgerGroup.name.toLowerCase()
+      ) {
+        return res.status(409).json({
+          message: "Fixed Assets is a built-in group ledger",
+        });
+      }
       if (!["asset", "liability", "equity", "income", "expense"].includes(accountType))
         return res.status(400).json({ message: "Select a valid account type" });
 
@@ -1753,12 +1807,26 @@ router.post("/api/ledger/accounts", async (req, res) => {
         .status(400)
         .json({ message: "Code, name, and a group ledger are required" });
     }
-    const { data: groupAccount, error: groupError } = await supabase
-      .from("ledger_groups")
-      .select("account_type")
-      .eq("name", groupLedger)
-      .maybeSingle();
-    if (groupError) throw groupError;
+    if (code.toUpperCase() === fixedAssetRegisterAccount.code) {
+      return res.status(409).json({
+        message: "The FA-REGISTER code is reserved for the fixed asset register",
+      });
+    }
+    let groupAccount = null;
+    if (
+      groupLedger.toLowerCase() ===
+      fixedAssetsLedgerGroup.name.toLowerCase()
+    ) {
+      groupAccount = fixedAssetsLedgerGroup;
+    } else {
+      const { data, error } = await supabase
+        .from("ledger_groups")
+        .select("account_type")
+        .eq("name", groupLedger)
+        .maybeSingle();
+      if (error) throw error;
+      groupAccount = data;
+    }
     if (!groupAccount) {
       return res
         .status(400)
@@ -3890,6 +3958,15 @@ router.get("/api/reports/financial", async (req, res) => {
     const year = /^\d{4}$/.test(String(req.query?.year || ""))
       ? String(req.query.year)
       : String(new Date().getUTCFullYear());
+    const yearEnd = `${year}-12-31`;
+    const fixedAssetRegisterAssets =
+      reportType === "balance-sheet"
+        ? await getFixedAssetRegisterAssets()
+        : [];
+    const fixedAssetRegisterBalance =
+      reportType === "balance-sheet"
+        ? calculateAssetRegisterBalance(fixedAssetRegisterAssets, yearEnd)
+        : 0;
     const { data: accounts, error: accountError } = await supabase
       .from("ledger_accounts")
       .select("id, code, name, account_type, is_active")
@@ -3927,10 +4004,21 @@ router.get("/api/reports/financial", async (req, res) => {
         }),
       };
     });
+    const monthlyFixedAssetBalances = Object.fromEntries(
+      months.map(({ key }) => {
+        const [monthYear, monthNumber] = key.split("-").map(Number);
+        const monthEnd = new Date(
+          Date.UTC(monthYear, monthNumber, 0),
+        ).toISOString().slice(0, 10);
+        return [
+          key,
+          calculateAssetRegisterBalance(fixedAssetRegisterAssets, monthEnd),
+        ];
+      }),
+    );
     const yearEntries = entries.filter((entry) =>
       String(entry.entry_date || "").startsWith(year),
     );
-    const yearEnd = `${year}-12-31`;
     const throughYearEntries = entries.filter(
       (entry) => String(entry.entry_date || "") <= yearEnd,
     );
@@ -3946,10 +4034,15 @@ router.get("/api/reports/financial", async (req, res) => {
       }, {});
     const balancesForYear = balancesFor(yearEntries);
     const balancesThroughYear = balancesFor(throughYearEntries);
-    const rowsFor = (balances) =>
-      (accounts || []).map((account) => {
-        const rawBalance =
-          balances[`${account.code} - ${account.name}`] || 0;
+    const reportAccounts =
+      reportType === "balance-sheet"
+        ? [...(accounts || []), fixedAssetRegisterAccount]
+        : accounts || [];
+    const rowsFor = (balances, registerBalance = 0) =>
+      reportAccounts.map((account) => {
+        const rawBalance = account.isFixedAssetRegister
+          ? registerBalance
+          : balances[`${account.code} - ${account.name}`] || 0;
         const balance = ["liability", "equity", "income"].includes(
           account.account_type,
         )
@@ -3958,7 +4051,10 @@ router.get("/api/reports/financial", async (req, res) => {
         return { ...account, balance };
       });
     const yearRows = rowsFor(balancesForYear);
-    const closingRows = rowsFor(balancesThroughYear);
+    const closingRows = rowsFor(
+      balancesThroughYear,
+      fixedAssetRegisterBalance,
+    );
     const hasBalanceOrIsActive = (account) =>
       account.is_active || Math.abs(account.balance) >= 0.005;
     const profitLoss = yearRows.filter(
@@ -4004,17 +4100,19 @@ router.get("/api/reports/financial", async (req, res) => {
     const monthlyRows = (sourceRows, closing) =>
       sourceRows.map((account) => {
         let cumulative = 0;
-        const values = months.map((month) => {
-          const raw =
-            monthlyRaw[month.key][`${account.code} - ${account.name}`] || 0;
-          const signed = ["liability", "equity", "income"].includes(
-            account.account_type,
-          )
-            ? -raw
-            : raw;
-          cumulative += signed;
-          return closing ? cumulative : signed;
-        });
+        const values = account.isFixedAssetRegister
+          ? months.map((month) => monthlyFixedAssetBalances[month.key])
+          : months.map((month) => {
+              const raw =
+                monthlyRaw[month.key][`${account.code} - ${account.name}`] || 0;
+              const signed = ["liability", "equity", "income"].includes(
+                account.account_type,
+              )
+                ? -raw
+                : raw;
+              cumulative += signed;
+              return closing ? cumulative : signed;
+            });
         return { ...account, months: values };
       });
     const monthlyProfitLoss = monthlyRows(profitLoss, false);

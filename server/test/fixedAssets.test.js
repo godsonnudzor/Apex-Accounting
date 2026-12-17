@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateAssetDepreciation } from "../lib/fixedAssets.js";
+import {
+  calculateAssetDepreciation,
+  calculateAssetRegisterBalance,
+} from "../lib/fixedAssets.js";
 
 const asset = {
   purchase_date: "2025-01-15",
@@ -35,5 +38,21 @@ test("does not depreciate before purchase and stops at disposal", () => {
       "2026-01-15",
     ).monthsDepreciated,
     6,
+  );
+});
+
+test("sums net book value for assets still held on the report date", () => {
+  const disposedAsset = {
+    ...asset,
+    status: "disposed",
+    disposal_date: "2025-07-15",
+  };
+  assert.equal(
+    calculateAssetRegisterBalance([asset, disposedAsset], "2026-01-15"),
+    12000,
+  );
+  assert.equal(
+    calculateAssetRegisterBalance([disposedAsset], "2025-06-15"),
+    19000,
   );
 });

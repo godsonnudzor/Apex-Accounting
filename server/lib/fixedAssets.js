@@ -61,3 +61,18 @@ export const calculateAssetDepreciation = (asset, asOfDate) => {
     netBookValue: Number((cost - accumulatedDepreciation).toFixed(2)),
   };
 };
+
+export const calculateAssetRegisterBalance = (assets, asOfDate) => {
+  const netBookValue = assets.reduce((total, asset) => {
+    if (
+      asset.status === "disposed" &&
+      asset.disposal_date &&
+      asset.disposal_date <= asOfDate
+    ) {
+      return total;
+    }
+    return total + calculateAssetDepreciation(asset, asOfDate).netBookValue;
+  }, 0);
+
+  return Number(netBookValue.toFixed(2));
+};
