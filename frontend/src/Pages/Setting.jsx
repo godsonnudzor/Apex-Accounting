@@ -159,6 +159,7 @@ function Setting() {
   const [companyMessage, setCompanyMessage] = useState("");
   const [newCompanyName, setNewCompanyName] = useState("");
   const [memberEmail, setMemberEmail] = useState("");
+  const [activeTab, setActiveTab] = useState("company");
 
   useEffect(() => {
     let active = true;
@@ -344,8 +345,8 @@ function Setting() {
             Back to dashboard
           </Link>
           <p className="settings-eyebrow">Apex / administration</p>
-          <h1>Access settings</h1>
-          <p>Choose which screens each employee can open and work on.</p>
+          <h1>Settings</h1>
+          <p>Manage your company profile and employee access.</p>
         </div>
         <span className="settings-admin-badge">Admin workspace</span>
       </header>
@@ -354,117 +355,153 @@ function Setting() {
           {error}
         </div>
       ) : null}
-      <section className="settings-content company-settings-panel">
-        <div className="settings-section-title">
-          <div>
-            <h2>Company profile</h2>
-            <p>This profile is scoped to the currently selected company.</p>
+      <div className="settings-tabs" role="tablist" aria-label="Settings sections">
+        <button
+          id="company-settings-tab"
+          className={`settings-tab ${activeTab === "company" ? "active" : ""}`}
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "company"}
+          aria-controls="company-settings-panel"
+          onClick={() => setActiveTab("company")}
+        >
+          Company settings
+        </button>
+        <button
+          id="permissions-tab"
+          className={`settings-tab ${activeTab === "permissions" ? "active" : ""}`}
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "permissions"}
+          aria-controls="permissions-panel"
+          onClick={() => setActiveTab("permissions")}
+        >
+          Permissions
+        </button>
+      </div>
+      <section
+        id="company-settings-panel"
+        className="settings-content company-settings-panel"
+        role="tabpanel"
+        aria-labelledby="company-settings-tab"
+        hidden={activeTab !== "company"}
+      >
+          <div className="settings-section-title">
+            <div>
+              <h2>Company profile</h2>
+              <p>This profile is scoped to the currently selected company.</p>
+            </div>
+            {user?.companies?.length > 1 ? (
+              <label>
+                Active company
+                <select
+                  value={user.companyId}
+                  onChange={(event) => switchCompany(event.target.value)}
+                >
+                  {user.companies.map((company) => (
+                    <option value={company.id} key={company.id}>
+                      {company.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
           </div>
-          {user?.companies?.length > 1 ? (
+          <form className="company-profile-form" onSubmit={saveCompanyProfile}>
             <label>
-              Active company
+              Company name
+              <input
+                value={companyProfile.name}
+                onChange={(event) =>
+                  setCompanyProfile((current) => ({
+                    ...current,
+                    name: event.target.value,
+                  }))
+                }
+                maxLength={150}
+                required
+                disabled={user?.role !== "admin" || companySaving}
+              />
+            </label>
+            <label>
+              Currency
+              <input
+                value={companyProfile.currency}
+                onChange={(event) =>
+                  setCompanyProfile((current) => ({
+                    ...current,
+                    currency: event.target.value.toUpperCase(),
+                  }))
+                }
+                maxLength={3}
+                required
+                disabled={user?.role !== "admin" || companySaving}
+              />
+            </label>
+            <label>
+              Fiscal year starts
               <select
-                value={user.companyId}
-                onChange={(event) => switchCompany(event.target.value)}
+                value={companyProfile.fiscalYearStartMonth}
+                onChange={(event) =>
+                  setCompanyProfile((current) => ({
+                    ...current,
+                    fiscalYearStartMonth: Number(event.target.value),
+                  }))
+                }
+                disabled={user?.role !== "admin" || companySaving}
               >
-                {user.companies.map((company) => (
-                  <option value={company.id} key={company.id}>
-                    {company.name}
+                {Array.from({ length: 12 }, (_, index) => (
+                  <option key={index + 1} value={index + 1}>
+                    {new Date(2020, index, 1).toLocaleString(undefined, {
+                      month: "long",
+                    })}
                   </option>
                 ))}
               </select>
             </label>
-          ) : null}
-        </div>
-        <form className="company-profile-form" onSubmit={saveCompanyProfile}>
-          <label>
-            Company name
-            <input
-              value={companyProfile.name}
-              onChange={(event) =>
-                setCompanyProfile((current) => ({
-                  ...current,
-                  name: event.target.value,
-                }))
-              }
-              maxLength={150}
-              required
-              disabled={user?.role !== "admin" || companySaving}
-            />
-          </label>
-          <label>
-            Currency
-            <input
-              value={companyProfile.currency}
-              onChange={(event) =>
-                setCompanyProfile((current) => ({
-                  ...current,
-                  currency: event.target.value.toUpperCase(),
-                }))
-              }
-              maxLength={3}
-              required
-              disabled={user?.role !== "admin" || companySaving}
-            />
-          </label>
-          <label>
-            Fiscal year starts
-            <select
-              value={companyProfile.fiscalYearStartMonth}
-              onChange={(event) =>
-                setCompanyProfile((current) => ({
-                  ...current,
-                  fiscalYearStartMonth: Number(event.target.value),
-                }))
-              }
-              disabled={user?.role !== "admin" || companySaving}
-            >
-              {Array.from({ length: 12 }, (_, index) => (
-                <option key={index + 1} value={index + 1}>
-                  {new Date(2020, index, 1).toLocaleString(undefined, {
-                    month: "long",
-                  })}
-                </option>
-              ))}
-            </select>
-          </label>
+            {user?.role === "admin" ? (
+              <button type="submit" disabled={companySaving}>
+                {companySaving ? "Saving..." : "Save company"}
+              </button>
+            ) : null}
+          </form>
           {user?.role === "admin" ? (
-            <button type="submit" disabled={companySaving}>
-              {companySaving ? "Saving..." : "Save company"}
-            </button>
+            <form className="company-profile-form" onSubmit={createCompany}>
+              <label>
+                Add another company
+                <input
+                  value={newCompanyName}
+                  onChange={(event) => setNewCompanyName(event.target.value)}
+                  maxLength={150}
+                  required
+                />
+              </label>
+              <button type="submit">Create company</button>
+            </form>
           ) : null}
-        </form>
-        {user?.role === "admin" ? (
-          <form className="company-profile-form" onSubmit={createCompany}>
-            <label>
-              Add another company
-              <input
-                value={newCompanyName}
-                onChange={(event) => setNewCompanyName(event.target.value)}
-                maxLength={150}
-                required
-              />
-            </label>
-            <button type="submit">Create company</button>
-          </form>
-        ) : null}
-        {user?.role === "admin" ? (
-          <form className="company-profile-form" onSubmit={addCompanyMember}>
-            <label>
-              Add existing account to this company
-              <input
-                type="email"
-                value={memberEmail}
-                onChange={(event) => setMemberEmail(event.target.value)}
-                required
-              />
-            </label>
-            <button type="submit">Add member</button>
-          </form>
-        ) : null}
-        {companyMessage ? <p role="status">{companyMessage}</p> : null}
+          {user?.role === "admin" ? (
+            <form className="company-profile-form" onSubmit={addCompanyMember}>
+              <label>
+                Add existing account to this company
+                <input
+                  type="email"
+                  value={memberEmail}
+                  onChange={(event) => setMemberEmail(event.target.value)}
+                  required
+                />
+              </label>
+              <button type="submit">Add member</button>
+            </form>
+          ) : null}
+          {companyMessage ? <p role="status">{companyMessage}</p> : null}
       </section>
-      <div className="settings-layout">
+      <div
+        id="permissions-panel"
+        className="settings-layout"
+        role="tabpanel"
+        aria-labelledby="permissions-tab"
+        hidden={activeTab !== "permissions"}
+      >
         <aside className="settings-people">
           <div className="settings-panel-heading">
             <span>TEAM MEMBERS</span>
