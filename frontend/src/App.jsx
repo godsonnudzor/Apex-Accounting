@@ -49,6 +49,7 @@ import GroupAccount from "./Pages/GroupAccount";
 import AuditTrail from "./Pages/AuditTrail";
 import ShortcutLinks from "./components/ShortcutLinks";
 import AssetRegistry from "./Pages/AssetRegistry";
+import Inventory from "./Pages/Inventory";
 
 function AdminRoute({ children }) {
   const { user, loading } = useAuth();
@@ -326,6 +327,14 @@ const router = createBrowserRouter([
     element: (
       <PermissionRoute permission="assets">
         <AssetRegistry />
+      </PermissionRoute>
+    ),
+  },
+  {
+    path: "/inventory",
+    element: (
+      <PermissionRoute permission="ledgerAccounts">
+        <Inventory />
       </PermissionRoute>
     ),
   },

@@ -19,6 +19,7 @@ const initialAccountForm = {
 const ChartOfAccounts = () => {
   const { hasPermission } = useAuth();
   const canViewAssetRegister = hasPermission("assets");
+  const canViewInventory = hasPermission("ledgerAccounts");
   const [accounts, setAccounts] = useState([]);
   const [groupLedgers, setGroupLedgers] = useState([]);
   const [parties, setParties] = useState({ suppliers: [], customers: [], employees: [] });
@@ -39,6 +40,20 @@ const ChartOfAccounts = () => {
   const [ledgerContextMenu, setLedgerContextMenu] = useState(null);
   const showCreateDialog = searchParams.get("create") === "1";
   const showAccountDialog = showCreateDialog || Boolean(editingAccount);
+  const isFixedAssetSelection = accountForm.groupLedger === "Fixed Assets";
+  const isStockSelection = accountForm.groupLedger === "Stock";
+  const isSystemRegisterSelection =
+    accountForm.kind === "ledger" &&
+    (isFixedAssetSelection || isStockSelection);
+  const currentAssetGroups = groupLedgers.filter(
+    (group) => group.asset_category === "current",
+  );
+  const fixedAssetGroups = groupLedgers.filter(
+    (group) => group.asset_category === "fixed",
+  );
+  const otherLedgerGroups = groupLedgers.filter(
+    (group) => group.account_type !== "asset",
+  );
   const canWriteLedgerAccount = hasPermission(
     "writeCheque",
     editingAccount ? "update" : "create",
@@ -51,6 +66,7 @@ const ChartOfAccounts = () => {
     setAccounts([
       ...(result.accounts || []),
       ...(result.fixedAssetRegister ? [result.fixedAssetRegister] : []),
+      ...(result.stockRegister ? [result.stockRegister] : []),
     ]);
     setGroupLedgers(result.groupLedgers || []);
   };
@@ -149,7 +165,7 @@ const ChartOfAccounts = () => {
           code: `CUS-${party.id}`,
           name: party.name,
           account_type: "asset",
-          group_ledger: "Customer",
+          group_ledger: "Accounts Receivable",
           balance: party.balance,
           partyType: "customer",
           partyId: party.id,
@@ -214,6 +230,7 @@ const ChartOfAccounts = () => {
 
   const saveAccount = async (event) => {
     event.preventDefault();
+    if (isSystemRegisterSelection) return;
     setAccountError("");
     setAccountMessage("");
     setSavingAccount(true);
@@ -352,7 +369,7 @@ const ChartOfAccounts = () => {
             <p className="text-sm font-semibold uppercase tracking-wider text-teal-600">Accounting</p>
             <h1 className="mt-1 text-3xl font-bold text-slate-900">Chart of accounts</h1>
             <p className="mt-2 text-sm text-slate-500">
-              Manage ledger accounts. Fixed Asset Register balance reflects registered assets and depreciation, not journal postings.
+              Current and fixed assets are shown separately. Fixed Asset and Stock Register balances are not journal-posted.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -413,7 +430,7 @@ const ChartOfAccounts = () => {
                       <tr
                         key={account.id}
                         onContextMenu={(event) => {
-                          if (account.isFixedAssetRegister) return;
+                          if (account.isFixedAssetRegister || account.isStockRegister) return;
                           event.preventDefault();
                           setLedgerContextMenu({
                             account,
@@ -447,7 +464,7 @@ const ChartOfAccounts = () => {
                             : formatMoney(account.balance)}
                         </td>
                         <td className={`px-4 py-3 ${account.is_active === false ? "text-slate-500" : "text-emerald-700"}`}>
-                          {account.isFixedAssetRegister
+                          {account.isFixedAssetRegister || account.isStockRegister
                             ? "Register value"
                             : account.is_active === false
                               ? "Inactive"
@@ -461,7 +478,14 @@ const ChartOfAccounts = () => {
                             >
                               Open register
                             </Link>
-                          ) : account.isFixedAssetRegister ? (
+                          ) : account.isStockRegister && canViewInventory ? (
+                            <Link
+                              to="/inventory"
+                              className="rounded bg-teal-600 px-3 py-1 text-xs font-semibold text-white"
+                            >
+                              Open inventory
+                            </Link>
+                          ) : account.isFixedAssetRegister || account.isStockRegister ? (
                             <span className="text-xs text-slate-500">
                               Register value
                             </span>
@@ -514,7 +538,7 @@ const ChartOfAccounts = () => {
                   <p className="mt-1 text-sm text-slate-500">
                     {editingAccount
                       ? "Update the account code or name. Its liability type and Accounts Payable group remain fixed."
-                      : "Choose an account type. Bank and cash accounts are linked to the ledger automatically."}
+                      : "Choose a current asset group or link to a fixed asset or stock register."}
                   </p>
                 </div>
                 <button
@@ -544,66 +568,85 @@ const ChartOfAccounts = () => {
                         className="mt-1 block w-full rounded border border-slate-300 bg-white px-3 py-2"
                       >
                         <option value="ledger">General ledger</option>
-                        <option value="cash">Cash</option>
-                        <option value="bank">Bank</option>
+                        <optgroup label="Current Asset">
+                          <option value="cash">Cash account</option>
+                          <option value="bank">Bank account</option>
+                        </optgroup>
                       </select>
                     </label>
                   ) : null}
-                  {accountForm.kind === "ledger" ? (
-                    <>
-                      <label className="text-sm font-medium text-slate-700">
-                        Account code
-                        <input
-                          required
-                          maxLength={30}
-                          value={accountForm.code}
-                          onChange={(event) => updateAccountForm("code", event.target.value)}
-                          placeholder="5700"
-                          className="mt-1 block w-full rounded border border-slate-300 px-3 py-2"
-                        />
-                      </label>
-                    </>
-                  ) : (
-                    <>
-                      <label className="text-sm font-medium text-slate-700">
-                        Currency
-                        <input
-                          required
-                          maxLength={3}
-                          pattern="[A-Za-z]{3}"
-                          title="Enter a three-letter currency code, for example GHS or USD"
-                          value={accountForm.currency}
-                          onChange={(event) => updateAccountForm("currency", event.target.value.toUpperCase())}
-                          placeholder="GHS"
-                          className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 uppercase"
-                        />
-                      </label>
-                    </>
-                  )}
-                  <label className="text-sm font-medium text-slate-700">
-                    Account name
-                    <input
-                      required
-                      maxLength={150}
-                      value={accountForm.name}
-                      onChange={(event) => updateAccountForm("name", event.target.value)}
-                      placeholder={accountForm.kind === "ledger" ? "Bank charges" : "Main operating account"}
-                      className="mt-1 block w-full rounded border border-slate-300 px-3 py-2"
-                    />
-                  </label>
+                  {accountForm.kind === "ledger" && !isSystemRegisterSelection ? (
+                    <label className="text-sm font-medium text-slate-700">
+                      Account code
+                      <input
+                        required
+                        maxLength={30}
+                        value={accountForm.code}
+                        onChange={(event) => updateAccountForm("code", event.target.value)}
+                        placeholder="5700"
+                        className="mt-1 block w-full rounded border border-slate-300 px-3 py-2"
+                      />
+                    </label>
+                  ) : accountForm.kind !== "ledger" ? (
+                    <label className="text-sm font-medium text-slate-700">
+                      Currency
+                      <input
+                        required
+                        maxLength={3}
+                        pattern="[A-Za-z]{3}"
+                        title="Enter a three-letter currency code, for example GHS or USD"
+                        value={accountForm.currency}
+                        onChange={(event) => updateAccountForm("currency", event.target.value.toUpperCase())}
+                        placeholder="GHS"
+                        className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 uppercase"
+                      />
+                    </label>
+                  ) : null}
+                  {!isSystemRegisterSelection ? (
+                    <label className="text-sm font-medium text-slate-700">
+                      Account name
+                      <input
+                        required
+                        maxLength={150}
+                        value={accountForm.name}
+                        onChange={(event) => updateAccountForm("name", event.target.value)}
+                        placeholder={accountForm.kind === "ledger" ? "Bank charges" : "Main operating account"}
+                        className="mt-1 block w-full rounded border border-slate-300 px-3 py-2"
+                      />
+                    </label>
+                  ) : null}
                   {accountForm.kind === "ledger" ? (
                     <label className="text-sm font-medium text-slate-700">
                       Group ledger
                       <select
-                        required
                         value={accountForm.groupLedger}
                         onChange={(event) => updateAccountForm("groupLedger", event.target.value)}
                         disabled={loading || Boolean(editingAccount)}
                         className="mt-1 block w-full rounded border border-slate-300 bg-white px-3 py-2"
                       >
                         <option value="">Select a group ledger</option>
-                        {groupLedgers.map((group) => (
-                          <option key={group.name} value={group.name}>{group.name}</option>
+                        {currentAssetGroups.length ? (
+                          <optgroup label="Current Asset">
+                            {currentAssetGroups.map((group) => (
+                              <option key={group.name} value={group.name}>
+                                {group.name === "Stock" ? "Stock inventory" : group.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ) : null}
+                        {fixedAssetGroups.length ? (
+                          <optgroup label="Fixed Asset">
+                            {fixedAssetGroups.map((group) => (
+                              <option key={group.name} value={group.name}>
+                                Fixed Asset Register
+                              </option>
+                            ))}
+                          </optgroup>
+                        ) : null}
+                        {otherLedgerGroups.map((group) => (
+                          <option key={group.name} value={group.name}>
+                            {group.name}
+                          </option>
                         ))}
                       </select>
                     </label>
@@ -647,7 +690,36 @@ const ChartOfAccounts = () => {
                       ) : null}
                     </>
                   )}
-                  {accountForm.kind === "ledger" && (
+                  {isSystemRegisterSelection ? (
+                    <div className="rounded-lg bg-teal-50 p-4 text-sm text-teal-900 sm:col-span-2">
+                      {isFixedAssetSelection ? (
+                        <>
+                          Fixed assets use one shared register balance; individual ledger accounts are not created.
+                          {canViewAssetRegister ? (
+                            <Link
+                              to="/asset-registry"
+                              className="ml-1 font-semibold underline"
+                            >
+                              Open fixed asset register
+                            </Link>
+                          ) : null}
+                        </>
+                      ) : (
+                        <>
+                          Stock is valued using moving weighted average and is not journal-posted.
+                          {canViewInventory ? (
+                            <Link
+                              to="/inventory"
+                              className="ml-1 font-semibold underline"
+                            >
+                              Open inventory
+                            </Link>
+                          ) : null}
+                        </>
+                      )}
+                    </div>
+                  ) : null}
+                  {accountForm.kind === "ledger" && !isSystemRegisterSelection && (
                     <p className="text-sm text-slate-600 sm:col-span-2">
                       Account type is determined by the selected group ledger.
                     </p>
@@ -667,17 +739,19 @@ const ChartOfAccounts = () => {
                   >
                     Cancel
                   </button>
-                  <button
-                    type="submit"
-                    disabled={
-                      !canWriteLedgerAccount ||
-                      savingAccount ||
-                      (!editingAccount && accountForm.kind === "ledger" && loading)
-                    }
-                    className="rounded bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
-                  >
-                    {savingAccount ? "Saving…" : editingAccount ? "Save changes" : "Create account"}
-                  </button>
+                  {!isSystemRegisterSelection ? (
+                    <button
+                      type="submit"
+                      disabled={
+                        !canWriteLedgerAccount ||
+                        savingAccount ||
+                        (!editingAccount && accountForm.kind === "ledger" && loading)
+                      }
+                      className="rounded bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+                    >
+                      {savingAccount ? "Saving…" : editingAccount ? "Save changes" : "Create account"}
+                    </button>
+                  ) : null}
                 </div>
               </form>
             </section>

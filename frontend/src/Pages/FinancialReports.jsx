@@ -22,6 +22,7 @@ const reportPaths = {
 const FinancialReports = ({ reportType = "profit-loss" }) => {
   const { hasPermission } = useAuth();
   const canViewAssetRegister = hasPermission("assets");
+  const canViewInventory = hasPermission("ledgerAccounts");
   const [report, setReport] = useState(null);
   const [aging, setAging] = useState({ suppliers: [], customers: [] });
   const [year, setYear] = useState(String(new Date().getFullYear()));
@@ -79,12 +80,29 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
   const netProfit = report?.netProfit;
   const balanceSheetSummary = report?.balanceSheetSummary || {};
   const balanceSheetRows = report?.balanceSheet || [];
+  const isFixedAssetAccount = (account) =>
+    account.isFixedAssetRegister ||
+    String(account.group_ledger || "").toLowerCase() === "fixed assets";
+  const currentAssetTotal = balanceSheetRows
+    .filter((account) => account.account_type === "asset" && !isFixedAssetAccount(account))
+    .reduce((sum, account) => sum + Number(account.balance || 0), 0);
+  const fixedAssetTotal = balanceSheetRows
+    .filter((account) => account.account_type === "asset" && isFixedAssetAccount(account))
+    .reduce((sum, account) => sum + Number(account.balance || 0), 0);
   const balanceSheetSections = [
     {
-      title: "Assets",
+      title: "Current Assets",
       accountType: "asset",
-      total: Number(balanceSheetSummary.assets || 0),
-      totalLabel: "Total assets",
+      assetCategory: "current",
+      total: currentAssetTotal,
+      totalLabel: "Total current assets",
+    },
+    {
+      title: "Fixed Assets",
+      accountType: "asset",
+      assetCategory: "fixed",
+      total: fixedAssetTotal,
+      totalLabel: "Total fixed assets",
     },
     {
       title: "Liabilities",
@@ -138,7 +156,7 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
               <h1 className="mt-1 text-3xl font-bold text-slate-900">{reportTitle}</h1>
               <p className="mt-2 text-sm text-slate-500">
                 {reportType === "balance-sheet"
-                  ? `Balances as of December 31, ${year}, from posted journals plus fixed asset register net book value.`
+                  ? `Balances as of December 31, ${year}, from posted journals plus fixed asset and stock register values.`
                   : `Detailed statement for ${year}, based on posted journal entries.`}
               </p>
             </div>
@@ -239,14 +257,19 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
                         </tr>
                         {balanceSheetRows
                           .filter(
-                            (account) => account.account_type === section.accountType,
+                            (account) =>
+                              account.account_type === section.accountType &&
+                              (section.accountType !== "asset" ||
+                                (section.assetCategory === "fixed"
+                                  ? isFixedAssetAccount(account)
+                                  : !isFixedAssetAccount(account))),
                           )
                           .map((account) => (
                             <tr
                               key={account.code}
                               className="border-t border-slate-100"
                               onContextMenu={(event) => {
-                                if (account.isFixedAssetRegister) return;
+                                if (account.isFixedAssetRegister || account.isStockRegister) return;
                                 event.preventDefault();
                                 showLedgerDetails(account);
                               }}
@@ -259,7 +282,14 @@ const FinancialReports = ({ reportType = "profit-loss" }) => {
                                   >
                                     {account.code} - {account.name}
                                   </Link>
-                                ) : account.isFixedAssetRegister ? (
+                                ) : account.isStockRegister && canViewInventory ? (
+                                  <Link
+                                    to="/inventory"
+                                    className="font-semibold text-slate-800 hover:text-teal-700"
+                                  >
+                                    {account.code} - {account.name}
+                                  </Link>
+                                ) : account.isFixedAssetRegister || account.isStockRegister ? (
                                   <span className="font-semibold text-slate-800">
                                     {account.code} - {account.name}
                                   </span>

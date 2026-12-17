@@ -4,6 +4,7 @@ import {
   calculateAssetDepreciation,
   calculateAssetRegisterBalance,
 } from "../lib/fixedAssets.js";
+import { calculateInventoryRegisterBalance } from "../lib/inventory.js";
 
 const asset = {
   purchase_date: "2025-01-15",
@@ -54,5 +55,18 @@ test("sums net book value for assets still held on the report date", () => {
   assert.equal(
     calculateAssetRegisterBalance([disposedAsset], "2025-06-15"),
     19000,
+  );
+});
+
+test("calculates inventory register value through the report date", () => {
+  const movements = [
+    { created_at: "2026-04-01T10:00:00.000Z", value_change: 1000 },
+    { created_at: "2026-04-03T10:00:00.000Z", value_change: -275.25 },
+    { created_at: "2026-05-01T10:00:00.000Z", value_change: 500 },
+  ];
+
+  assert.equal(
+    calculateInventoryRegisterBalance(movements, "2026-04-30"),
+    724.75,
   );
 });

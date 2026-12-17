@@ -6,6 +6,7 @@ import { supabase } from "../lib/supabaseClient.js";
 import { createUser } from "../controller/User.js";
 import { runWithCompany } from "../lib/companyContext.js";
 import { calculateAssetRegisterBalance } from "../lib/fixedAssets.js";
+import { calculateInventoryRegisterBalance } from "../lib/inventory.js";
 import assetRouter from "./assetRoute.js";
 
 const router = express.Router();
@@ -21,6 +22,24 @@ const fixedAssetRegisterAccount = {
 const fixedAssetsLedgerGroup = {
   name: "Fixed Assets",
   account_type: "asset",
+  asset_category: "fixed",
+};
+const systemCurrentAssetGroups = [
+  { name: "Current Assets", account_type: "asset", asset_category: "current" },
+  { name: "Stock", account_type: "asset", asset_category: "current" },
+  { name: "Accounts Receivable", account_type: "asset", asset_category: "current" },
+  { name: "Bank", account_type: "asset", asset_category: "current" },
+  { name: "Cash", account_type: "asset", asset_category: "current" },
+];
+const systemAssetGroups = [...systemCurrentAssetGroups, fixedAssetsLedgerGroup];
+const stockRegisterAccount = {
+  id: "stock-register",
+  code: "STOCK-REGISTER",
+  name: "Stock Register",
+  account_type: "asset",
+  group_ledger: "Stock",
+  is_active: true,
+  isStockRegister: true,
 };
 const getFixedAssetRegisterAssets = async () => {
   const { data, error } = await supabase
@@ -30,6 +49,48 @@ const getFixedAssetRegisterAssets = async () => {
     );
   if (error) throw error;
   return data || [];
+};
+const getInventoryMovements = async () => {
+  const movements = [];
+  let offset = 0;
+  let batch = [];
+  do {
+    const { data, error } = await supabase
+      .from("inventory_movements")
+      .select("created_at, value_change")
+      .order("created_at")
+      .range(offset, offset + 999);
+    if (error) throw error;
+    batch = data || [];
+    movements.push(...batch);
+    offset += batch.length;
+  } while (batch.length === 1000);
+  return movements;
+};
+const mergeAssetGroups = (groups) => {
+  const merged = new Map(
+    (groups || []).map((group) => [
+      group.name.toLowerCase() === "account receivable"
+        ? "accounts receivable"
+        : group.name.toLowerCase(),
+      {
+        ...group,
+        name:
+          group.name.toLowerCase() === "account receivable"
+            ? "Accounts Receivable"
+            : group.name,
+        asset_category:
+          group.asset_category ||
+          (group.account_type === "asset" ? "current" : null),
+      },
+    ]),
+  );
+  systemAssetGroups.forEach((group) => {
+    merged.set(group.name.toLowerCase(), group);
+  });
+  return [...merged.values()].sort((left, right) =>
+    left.name.localeCompare(right.name),
+  );
 };
 
 const fallbackAdmin = {
@@ -1613,6 +1674,156 @@ const permissionForJournalSource = (source) =>
     payroll: "payroll_liabilities",
   })[source] || "journal_entries";
 
+router.get("/api/inventory", async (req, res) => {
+  try {
+    const { allowed } = await canUseAccounting(req, "ledger_accounts");
+    if (!allowed)
+      return res.status(403).json({ message: "Inventory permission required" });
+    const [itemsResult, movementsResult] = await Promise.all([
+      supabase
+        .from("inventory_items")
+        .select(
+          "id, sku, name, unit, quantity_on_hand, average_cost, inventory_value, is_active, created_at",
+        )
+        .eq("is_active", true)
+        .order("sku"),
+      supabase
+        .from("inventory_movements")
+        .select(
+          "id, item_id, movement_type, quantity, quantity_change, unit_cost, value_change, notes, created_at",
+        )
+        .order("created_at", { ascending: false })
+        .limit(100),
+    ]);
+    if (itemsResult.error) throw itemsResult.error;
+    if (movementsResult.error) throw movementsResult.error;
+    const items = itemsResult.data || [];
+    return res.json({
+      items,
+      movements: movementsResult.data || [],
+      totals: {
+        quantity: Number(
+          items
+            .reduce(
+              (total, item) => total + Number(item.quantity_on_hand || 0),
+              0,
+            )
+            .toFixed(3),
+        ),
+        value: Number(
+          items
+            .reduce(
+              (total, item) => total + Number(item.inventory_value || 0),
+              0,
+            )
+            .toFixed(2),
+        ),
+      },
+    });
+  } catch (error) {
+    console.error("Inventory lookup error:", error);
+    return res.status(500).json({
+      message: error?.message || "Unable to load inventory",
+    });
+  }
+});
+
+router.post("/api/inventory", async (req, res) => {
+  const resource = String(req.query?.resource || "");
+  try {
+    const { currentUser, allowed } = await canUseAccounting(
+      req,
+      "ledger_accounts",
+      "create",
+    );
+    if (!allowed)
+      return res.status(403).json({ message: "Inventory permission required" });
+
+    if (resource === "items") {
+      const sku = String(req.body?.sku || "").trim();
+      const name = String(req.body?.name || "").trim();
+      const unit = String(req.body?.unit || "").trim();
+      if (!sku || sku.length > 50 || !name || name.length > 200 || !unit || unit.length > 30) {
+        return res.status(400).json({
+          message: "Enter a stock code, item name, and unit within the allowed lengths",
+        });
+      }
+      const { data, error } = await supabase
+        .from("inventory_items")
+        .insert({ sku, name, unit, created_by: currentUser.id })
+        .select(
+          "id, sku, name, unit, quantity_on_hand, average_cost, inventory_value, is_active, created_at",
+        )
+        .single();
+      if (error) {
+        if (error.code === "23505")
+          return res.status(409).json({
+            message: "A stock item with that code already exists",
+          });
+        throw error;
+      }
+      return res.status(201).json({ item: data });
+    }
+
+    if (resource !== "movements") {
+      return res.status(400).json({ message: "Select an inventory action" });
+    }
+    const itemId = Number(req.body?.itemId);
+    const movementType = String(req.body?.movementType || "").trim();
+    const quantity = Number(req.body?.quantity);
+    const unitCost =
+      req.body?.unitCost === "" || req.body?.unitCost == null
+        ? null
+        : Number(req.body.unitCost);
+    const notes = String(req.body?.notes || "").trim();
+    if (
+      !Number.isSafeInteger(itemId) ||
+      itemId < 1 ||
+      !["receipt", "issue", "adjustment_in", "adjustment_out"].includes(
+        movementType,
+      ) ||
+      !Number.isFinite(quantity) ||
+      quantity <= 0 ||
+      Math.round(quantity * 1000) !== quantity * 1000 ||
+      notes.length > 500
+    ) {
+      return res.status(400).json({ message: "Enter valid stock movement details" });
+    }
+    const needsUnitCost = ["receipt", "adjustment_in"].includes(movementType);
+    if (
+      needsUnitCost &&
+      (!Number.isFinite(unitCost) ||
+        unitCost < 0 ||
+        Math.round(unitCost * 10000) !== unitCost * 10000)
+    ) {
+      return res.status(400).json({
+        message: "Enter a unit cost with at most four decimal places",
+      });
+    }
+    const { data, error } = await supabase.rpc("record_inventory_movement", {
+      p_item_id: itemId,
+      p_movement_type: movementType,
+      p_quantity: quantity,
+      p_unit_cost: needsUnitCost ? unitCost : null,
+      p_notes: notes || null,
+      p_created_by: currentUser.id,
+    });
+    if (error) {
+      if (error.code === "P0001")
+        return res.status(409).json({ message: error.message });
+      if (["22023", "22P02", "22003"].includes(error.code))
+        return res.status(400).json({ message: error.message });
+      throw error;
+    }
+    return res.status(201).json(data);
+  } catch (error) {
+    console.error("Inventory update error:", error);
+    return res.status(500).json({
+      message: error?.message || "Unable to update inventory",
+    });
+  }
+});
+
 router.get("/api/ledger/accounts", async (req, res) => {
   try {
     if (req.query?.resource === "groups") {
@@ -1624,18 +1835,10 @@ router.get("/api/ledger/accounts", async (req, res) => {
         return res.status(403).json({ message: "Group ledger permission required" });
       const { data, error } = await supabase
         .from("ledger_groups")
-        .select("name, account_type, created_at")
+        .select("name, account_type, asset_category, created_at")
         .order("name");
       if (error) throw error;
-      const groups = [
-        ...(data || []).filter(
-          (group) =>
-            group.name.toLowerCase() !==
-            fixedAssetsLedgerGroup.name.toLowerCase(),
-        ),
-        fixedAssetsLedgerGroup,
-      ].sort((left, right) => left.name.localeCompare(right.name));
-      return res.json({ groups });
+      return res.json({ groups: mergeAssetGroups(data) });
     }
 
     const { allowed } = await canUseAccounting(req, [
@@ -1658,22 +1861,43 @@ router.get("/api/ledger/accounts", async (req, res) => {
     if (error) throw error;
     const { data: groupLedgerAccounts, error: groupsError } = await supabase
       .from("ledger_groups")
-      .select("name, account_type")
+      .select("name, account_type, asset_category")
       .order("name");
     if (groupsError) throw groupsError;
-    const groupLedgers = (groupLedgerAccounts || []).map((group) => ({
-      name: group.name,
-      account_type: group.account_type,
-    }));
+    const groupLedgers = mergeAssetGroups(groupLedgerAccounts);
     const { data: lines, error: linesError } = await supabase
       .from("journal_lines")
       .select("account, debit, credit, journal_entries!inner(status)")
       .eq("journal_entries.status", "posted");
     if (linesError) throw linesError;
-    const fixedAssets = await getFixedAssetRegisterAssets();
+    const [
+      fixedAssets,
+      inventoryItemsResult,
+      cashBankAccountsResult,
+    ] = await Promise.all([
+      getFixedAssetRegisterAssets(),
+      supabase.from("inventory_items").select("inventory_value"),
+      supabase
+        .from("cash_bank_accounts")
+        .select("ledger_account_id, account_type")
+        .eq("is_active", true),
+    ]);
+    if (inventoryItemsResult.error) throw inventoryItemsResult.error;
+    if (cashBankAccountsResult.error) throw cashBankAccountsResult.error;
     const fixedAssetRegisterBalance = calculateAssetRegisterBalance(
       fixedAssets,
       new Date().toISOString().slice(0, 10),
+    );
+    const stockRegisterBalance = Number(
+      (inventoryItemsResult.data || [])
+        .reduce((total, item) => total + Number(item.inventory_value || 0), 0)
+        .toFixed(2),
+    );
+    const cashBankGroupByLedgerId = new Map(
+      (cashBankAccountsResult.data || []).map((account) => [
+        String(account.ledger_account_id),
+        account.account_type === "bank" ? "Bank" : "Cash",
+      ]),
     );
     const balances = (lines || []).reduce((summary, line) => {
       summary[line.account] =
@@ -1692,11 +1916,20 @@ router.get("/api/ledger/accounts", async (req, res) => {
     return res.json({
       accounts: (data || []).map((account) => ({
         ...account,
+        group_ledger:
+          cashBankGroupByLedgerId.get(String(account.id)) ||
+          (account.group_ledger?.toLowerCase() === "account receivable"
+            ? "Accounts Receivable"
+            : account.group_ledger),
         balance: balances[`${account.code} - ${account.name}`] || 0,
       })),
       fixedAssetRegister: {
         ...fixedAssetRegisterAccount,
         balance: fixedAssetRegisterBalance,
+      },
+      stockRegister: {
+        ...stockRegisterAccount,
+        balance: stockRegisterBalance,
       },
       groupLedgers: groupLedgersWithFixedAssets,
     });
@@ -1761,24 +1994,38 @@ router.post("/api/ledger/accounts", async (req, res) => {
       const accountType = String(req.body?.accountType || "")
         .trim()
         .toLowerCase();
+      const requestedAssetCategory = String(req.body?.assetCategory || "")
+        .trim()
+        .toLowerCase();
       if (!name || name.length > 100)
         return res.status(400).json({
           message: "Enter a group ledger name up to 100 characters",
         });
-      if (
-        name.toLowerCase() === fixedAssetsLedgerGroup.name.toLowerCase()
-      ) {
+      if (systemAssetGroups.some((group) => group.name.toLowerCase() === name.toLowerCase())) {
         return res.status(409).json({
-          message: "Fixed Assets is a built-in group ledger",
+          message: "That asset group is built in and cannot be created again",
         });
       }
       if (!["asset", "liability", "equity", "income", "expense"].includes(accountType))
         return res.status(400).json({ message: "Select a valid account type" });
+      if (
+        accountType === "asset" &&
+        requestedAssetCategory &&
+        requestedAssetCategory !== "current"
+      ) {
+        return res.status(400).json({
+          message: "Custom asset groups must be classified as current assets",
+        });
+      }
 
       const { data, error } = await supabase
         .from("ledger_groups")
-        .insert({ name, account_type: accountType })
-        .select("name, account_type, created_at")
+        .insert({
+          name,
+          account_type: accountType,
+          asset_category: accountType === "asset" ? "current" : null,
+        })
+        .select("name, account_type, asset_category, created_at")
         .single();
       if (error) {
         if (error.code === "23505")
@@ -1807,25 +2054,39 @@ router.post("/api/ledger/accounts", async (req, res) => {
         .status(400)
         .json({ message: "Code, name, and a group ledger are required" });
     }
-    if (code.toUpperCase() === fixedAssetRegisterAccount.code) {
+    if (
+      [fixedAssetRegisterAccount.code, stockRegisterAccount.code].includes(
+        code.toUpperCase(),
+      )
+    ) {
       return res.status(409).json({
-        message: "The FA-REGISTER code is reserved for the fixed asset register",
+        message: "That account code is reserved for a system register",
       });
     }
-    let groupAccount = null;
-    if (
-      groupLedger.toLowerCase() ===
-      fixedAssetsLedgerGroup.name.toLowerCase()
-    ) {
-      groupAccount = fixedAssetsLedgerGroup;
-    } else {
+    const builtInGroup = systemAssetGroups.find(
+      (group) => group.name.toLowerCase() === groupLedger.toLowerCase(),
+    );
+    if (groupLedger.toLowerCase() === "stock") {
+      return res.status(400).json({
+        message: "Stock accounts are managed in Inventory",
+      });
+    }
+    if (builtInGroup?.asset_category === "fixed") {
+      return res.status(400).json({
+        message: "Fixed assets are managed in the fixed asset register",
+      });
+    }
+    let groupAccount = builtInGroup;
+    if (!groupAccount) {
       const { data, error } = await supabase
         .from("ledger_groups")
-        .select("account_type")
+        .select("account_type, asset_category")
         .eq("name", groupLedger)
         .maybeSingle();
       if (error) throw error;
       groupAccount = data;
+    } else {
+      groupAccount = { account_type: "asset" };
     }
     if (!groupAccount) {
       return res
@@ -3963,9 +4224,15 @@ router.get("/api/reports/financial", async (req, res) => {
       reportType === "balance-sheet"
         ? await getFixedAssetRegisterAssets()
         : [];
+    const inventoryMovements =
+      reportType === "balance-sheet" ? await getInventoryMovements() : [];
     const fixedAssetRegisterBalance =
       reportType === "balance-sheet"
         ? calculateAssetRegisterBalance(fixedAssetRegisterAssets, yearEnd)
+        : 0;
+    const stockRegisterBalance =
+      reportType === "balance-sheet"
+        ? calculateInventoryRegisterBalance(inventoryMovements, yearEnd)
         : 0;
     const { data: accounts, error: accountError } = await supabase
       .from("ledger_accounts")
@@ -4016,6 +4283,18 @@ router.get("/api/reports/financial", async (req, res) => {
         ];
       }),
     );
+    const monthlyStockBalances = Object.fromEntries(
+      months.map(({ key }) => {
+        const [monthYear, monthNumber] = key.split("-").map(Number);
+        const monthEnd = new Date(
+          Date.UTC(monthYear, monthNumber, 0),
+        ).toISOString().slice(0, 10);
+        return [
+          key,
+          calculateInventoryRegisterBalance(inventoryMovements, monthEnd),
+        ];
+      }),
+    );
     const yearEntries = entries.filter((entry) =>
       String(entry.entry_date || "").startsWith(year),
     );
@@ -4036,13 +4315,19 @@ router.get("/api/reports/financial", async (req, res) => {
     const balancesThroughYear = balancesFor(throughYearEntries);
     const reportAccounts =
       reportType === "balance-sheet"
-        ? [...(accounts || []), fixedAssetRegisterAccount]
+        ? [
+            ...(accounts || []),
+            fixedAssetRegisterAccount,
+            stockRegisterAccount,
+          ]
         : accounts || [];
-    const rowsFor = (balances, registerBalance = 0) =>
+    const rowsFor = (balances) =>
       reportAccounts.map((account) => {
         const rawBalance = account.isFixedAssetRegister
-          ? registerBalance
-          : balances[`${account.code} - ${account.name}`] || 0;
+          ? fixedAssetRegisterBalance
+          : account.isStockRegister
+            ? stockRegisterBalance
+            : balances[`${account.code} - ${account.name}`] || 0;
         const balance = ["liability", "equity", "income"].includes(
           account.account_type,
         )
@@ -4051,10 +4336,7 @@ router.get("/api/reports/financial", async (req, res) => {
         return { ...account, balance };
       });
     const yearRows = rowsFor(balancesForYear);
-    const closingRows = rowsFor(
-      balancesThroughYear,
-      fixedAssetRegisterBalance,
-    );
+    const closingRows = rowsFor(balancesThroughYear);
     const hasBalanceOrIsActive = (account) =>
       account.is_active || Math.abs(account.balance) >= 0.005;
     const profitLoss = yearRows.filter(
@@ -4102,6 +4384,8 @@ router.get("/api/reports/financial", async (req, res) => {
         let cumulative = 0;
         const values = account.isFixedAssetRegister
           ? months.map((month) => monthlyFixedAssetBalances[month.key])
+          : account.isStockRegister
+            ? months.map((month) => monthlyStockBalances[month.key])
           : months.map((month) => {
               const raw =
                 monthlyRaw[month.key][`${account.code} - ${account.name}`] || 0;

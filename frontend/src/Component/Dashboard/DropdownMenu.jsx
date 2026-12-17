@@ -13,6 +13,7 @@ const MENU = [
       { label: "Journal Entries", href: "/journal", permissions: ["journalEntries"] },
       { label: "Audit Trail", href: "/audit-trail", permissions: ["auditTrail"] },
       { label: "Asset Register", href: "/asset-registry", permissions: ["assets"] },
+      { label: "Stock Inventory", href: "/inventory", permissions: ["ledgerAccounts"] },
       { label: "Group Ledgers", href: "/GroupAccount", permissions: ["groupAccount"] },
        { label: "Tax analyzer", href: "/tax-analyzer", permissions: ["taxJurisdictions", "userScenarios"] },
       { label: "Tax brackets", href: "/tax-analyzer/brackets", permissions: ["taxBrackets"] },

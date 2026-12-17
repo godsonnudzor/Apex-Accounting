@@ -22,6 +22,8 @@ export const companyScopedTables = new Set([
   "employee_permissions",
   "employees",
   "fixed_assets",
+  "inventory_items",
+  "inventory_movements",
   "journal_entries",
   "journal_lines",
   "leave_applications",

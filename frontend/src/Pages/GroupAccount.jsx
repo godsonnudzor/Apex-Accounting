@@ -9,6 +9,7 @@ function GroupAccount() {
   const [groups, setGroups] = useState([]);
   const [name, setName] = useState("");
   const [accountType, setAccountType] = useState("asset");
+  const [assetCategory, setAssetCategory] = useState("current");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -46,7 +47,11 @@ function GroupAccount() {
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, accountType }),
+          body: JSON.stringify({
+            name,
+            accountType,
+            assetCategory: accountType === "asset" ? assetCategory : null,
+          }),
         },
       );
       const result = await readApiResponse(response);
@@ -76,7 +81,7 @@ function GroupAccount() {
           </p>
           <h1 className="mt-1 text-2xl font-bold">Group ledgers</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Create reporting groups separately, then assign accounts to them during account creation.
+            Current and fixed assets are grouped separately. Fixed assets are managed in the register.
           </p>
         </header>
 
@@ -95,47 +100,87 @@ function GroupAccount() {
               {message}
             </p>
           ) : null}
-          <div className="grid gap-4 sm:grid-cols-[1fr_220px_auto] sm:items-end">
+          <div className="grid gap-4 sm:grid-cols-2 sm:items-end">
             <label className="text-sm font-medium">
-              Group name
-              <input
-                required
-                maxLength={100}
-                value={name}
+              Ledger category
+              <select
+                value={accountType}
                 onChange={(event) => {
-                  setName(event.target.value);
+                  setAccountType(event.target.value);
+                  setName("");
                   setError("");
                   setMessage("");
                 }}
-                placeholder="Current Assets"
-                className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2"
-              />
-            </label>
-            <label className="text-sm font-medium">
-              Account type
-              <select
-                value={accountType}
-                onChange={(event) => setAccountType(event.target.value)}
                 className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2"
               >
-                {accountTypes.map((type) => (
+                {accountTypes.filter((type) => type !== "asset").map((type) => (
                   <option key={type} value={type}>
                     {type[0].toUpperCase() + type.slice(1)}
                   </option>
                 ))}
+                <option value="asset">Asset</option>
               </select>
             </label>
-            <button
-              type="submit"
-              disabled={
-                saving ||
-                (!hasPermission("groupAccount", "create") &&
-                  !hasPermission("writeCheque", "create"))
-              }
-              className="rounded-md bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
-            >
-              {saving ? "Creating…" : "Create group"}
-            </button>
+            {accountType === "asset" ? (
+              <label className="text-sm font-medium">
+                Asset category
+                <select
+                  value={assetCategory}
+                  onChange={(event) => setAssetCategory(event.target.value)}
+                  className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2"
+                >
+                  <option value="current">Current Asset</option>
+                  <option value="fixed">Fixed Asset</option>
+                </select>
+              </label>
+            ) : null}
+            {accountType === "asset" && assetCategory === "fixed" ? (
+              hasPermission("assets") ? (
+                <Link
+                  to="/asset-registry"
+                  className="rounded-md bg-teal-700 px-5 py-2 text-center text-sm font-semibold text-white no-underline hover:bg-teal-800"
+                >
+                  Open fixed asset register
+                </Link>
+              ) : (
+                <p className="text-sm text-slate-500">
+                  Fixed assets are managed in the register.
+                </p>
+              )
+            ) : (
+              <>
+                <label className="text-sm font-medium">
+                  Group name
+                  <input
+                    required
+                    maxLength={100}
+                    value={name}
+                    onChange={(event) => {
+                      setName(event.target.value);
+                      setError("");
+                      setMessage("");
+                    }}
+                    placeholder={
+                      accountType === "asset"
+                        ? "Prepaid expenses"
+                        : "Group name"
+                    }
+                    className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={
+                    saving ||
+                    (!hasPermission("groupAccount", "create") &&
+                      !hasPermission("writeCheque", "create"))
+                  }
+                  className="rounded-md bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+                >
+                  {saving ? "Creating…" : "Create group"}
+                </button>
+              </>
+            )}
           </div>
         </form>
 
@@ -173,7 +218,13 @@ function GroupAccount() {
                   groups.map((group) => (
                     <tr key={group.name} className="border-t border-slate-100">
                       <td className="px-5 py-3 font-medium">{group.name}</td>
-                      <td className="px-5 py-3 capitalize">{group.account_type}</td>
+                      <td className="px-5 py-3">
+                        {group.asset_category === "current"
+                          ? "Current Asset"
+                          : group.asset_category === "fixed"
+                            ? "Fixed Asset"
+                            : group.account_type}
+                      </td>
                     </tr>
                   ))
                 ) : (
